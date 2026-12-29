@@ -13,24 +13,38 @@ analysts search it, question it with AI, and turn it into evidence-based reports
 
 ## Quick install
 
+[Bahasa Indonesia](docs/INSTALL.id.md)
+
 Needs a 64-bit Linux server with 2 CPUs, 4 GB of memory, 20 GB of free disk, Git, Python 3, Docker Engine 24+ with Compose
 v2.24+, and outbound HTTPS.
 
+**Step 1. Install Docker**, unless `docker compose version` already shows v2.24 or later.
+
 ```bash
-# 1. Docker, if it is not installed yet
 curl -fsSL https://get.docker.com | sudo sh
-
-# 2. The code
-sudo git clone https://github.com/Kuray12/cit-radar.git /opt/cit-radar
-cd /opt/cit-radar
-
-# 3. Install. Choose one:
-sudo scripts/install.sh admin@example.com https://radar.example.com   # domain with HTTPS, for production
-sudo scripts/install.sh admin@example.com http://192.0.2.10:8088      # IP address without encryption, for a trial
 ```
 
-The script creates `.env` with random secrets, builds the images, starts the services and prints a **one-time password**
-for the user `admin`. The password must be changed at first sign-in.
+**Step 2. Get the code.** Skip this when you already have the folder.
+
+```bash
+git clone https://github.com/Kuray12/cit-radar.git cit-radar
+```
+
+**Step 3. Run the installer inside the folder.** Use your own email address, and one of these two addresses:
+
+```bash
+cd cit-radar
+
+# A: IP address without encryption, for a trial
+sudo bash scripts/install.sh admin@example.com http://192.0.2.10:8088
+
+# B: domain with HTTPS, for production (also needs the reverse proxy below)
+sudo bash scripts/install.sh admin@example.com https://radar.example.com
+```
+
+It creates `.env` with random secrets, builds the images, starts the services and prints a **one-time password**.
+
+**Step 4. Sign in** at that address as `admin` with the one-time password, and choose a new password.
 
 **With a domain** the application listens on `127.0.0.1:8088` only, and a reverse proxy adds HTTPS. The shortest way is
 [Caddy](https://caddyserver.com/docs/install), which gets the certificate by itself. Point the domain at the server, open
@@ -54,14 +68,14 @@ bypass `ufw`.
 
 ### Everyday commands
 
-Run them in `/opt/cit-radar`.
+Run them in the `cit-radar` folder.
 
 | Task | Command |
 |---|---|
 | Status | `sudo docker compose ps` |
 | Logs | `sudo docker compose logs -f --tail 100 api worker` |
-| Upgrade | `sudo scripts/backup.sh && sudo git pull && sudo docker compose build && sudo docker compose up -d --wait` |
-| Backup | `sudo scripts/backup.sh` |
+| Upgrade | `sudo bash scripts/backup.sh && sudo git pull && sudo docker compose build && sudo docker compose up -d --wait` |
+| Backup | `sudo bash scripts/backup.sh` |
 | Reset a password | `sudo docker compose exec api python -m app.cli reset-password admin` |
 | Stop, keeping the data | `sudo docker compose down` |
 
@@ -71,6 +85,7 @@ Never commit `.env`. Keep a copy in a safe place: it holds the key that encrypts
 
 | Guide | Content |
 |---|---|
+| [Panduan instalasi](docs/INSTALL.id.md) | Quick install in Indonesian |
 | [Installation](docs/INSTALLATION.md) | Install, HTTPS, upgrade, backup and restore |
 | [Configuration](docs/CONFIGURATION.md) | Environment variables and settings in the application |
 | [Administrator guide](docs/ADMINISTRATION.md) | Users, roles, MFA, health, retention, troubleshooting |
