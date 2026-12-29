@@ -11,6 +11,7 @@ from app.db import now
 from app.models import Job
 
 EXCLUSIVE = ("sync_source", "correlate", "retention", "asset_history")
+SERIAL = ("domain_check",)  # long and waiting for the network: one at a time, so that reports keep a free thread
 STALE_AFTER = timedelta(minutes=5)  # a running job heartbeats every 20 seconds
 
 
@@ -39,6 +40,8 @@ def claim(db: Session, worker: str) -> Job | None:
     where = [Job.status == "queued", Job.run_after <= now()]
     if writing:
         where.append(Job.kind.not_in(EXCLUSIVE))
+    if db.scalar(select(Job.id).where(Job.status == "running", Job.kind.in_(SERIAL)).limit(1)):
+        where.append(Job.kind.not_in(SERIAL))
     job = db.scalar(
         select(Job).where(*where)
         .order_by(Job.priority, Job.run_after, Job.id).limit(1).with_for_update(skip_locked=True)

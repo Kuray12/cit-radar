@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DataError
 
-from app.api import ai, assets, auth, connect, intel, ops
+from app.api import ai, assets, auth, connect, domains, intel, ops
 from app.config import APP_NAME, TAGLINE, VERSION, get_settings
 from app.db import redis_client, session_scope
 from app.logs import setup_logging
@@ -82,7 +82,7 @@ def ready():
 
 
 api = APIRouter(prefix="/api/v1")
-for module in (auth, intel, assets, connect, ops, ai):
+for module in (auth, intel, assets, domains, connect, ops, ai):
     api.include_router(module.router)
 
 

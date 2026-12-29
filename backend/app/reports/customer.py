@@ -13,11 +13,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import now
-from app.intel import score
+from app.intel import lookalike, score
 from app.intel.assets import _objects
 from app.intel.explain import _VECTOR, cwe_catalog, cwe_name, vector_parts
 from app.intel.versions import compare, end_of_range
-from app.models import Asset, AssetAlert, Customer, IntelligenceSource, KevEntry, Vulnerability
+from app.models import (
+    Asset,
+    AssetAlert,
+    Customer,
+    CustomerDomain,
+    DomainLookalike,
+    IntelligenceSource,
+    KevEntry,
+    Vulnerability,
+)
 from app.reports import dossier
 from app.reports.dossier import _VEC_ID, CHAIN, IOC_LIMIT, IOC_TYPES, LOSS, label, percent
 from app.reports.lang import CWE_ID, TACTICS, country, day, joined, num, tr
@@ -381,6 +390,36 @@ class Writer:
             ["table", [t("Date", "Tanggal"), t("Report", "Laporan"), t("Listed as", "Tercatat sebagai"), "Status"], [[day(a.observed_at, self.lang), a.title[:160], a.detail.get("victim") or "—", tr(a.detail.get("verification") or "unconfirmed", self.lang, cap=True)] for a in claims], [28, 70, 42, 34]]])  # fmt: skip
         self.actions.append(("critical", t("Verify the report that names the customer: check for signs of intrusion, leaked data and stolen accounts, and involve the incident response team.", "Verifikasi laporan yang menyebut nama customer: periksa tanda penyusupan, data bocor, dan akun yang dicuri, serta libatkan tim respons insiden.")))
 
+    def domains(self) -> None:
+        """Look-alike domains. Only present when domains of the customer are monitored."""
+        t, cap = self.t, OTHER.get(self.detail, 20)
+        mine = self.db.scalars(select(CustomerDomain).where(CustomerDomain.customer_id == self.case.customer.id, CustomerDomain.checked_at.is_not(None)).order_by(CustomerDomain.name)).all()
+        if not mine:
+            return
+        found = self.db.scalars(select(DomainLookalike).where(DomainLookalike.domain_id.in_([d.id for d in mine]), DomainLookalike.gone_at.is_(None))).all()
+        risky = sorted((x for x in found if x.risk in ("critical", "high", "medium") and x.status != "safe"), key=lambda x: (-lookalike.RISKS[x.risk], x.name))
+        bad = [x for x in risky if x.risk != "medium"]
+        why = {"listed": t("in a threat feed", "ada di feed ancaman"), "login": t("password form", "ada form kata sandi"), "brand": t("mentions the customer", "menyebut nama customer"), "new30": t("registered in the last 30 days", "terdaftar 30 hari terakhir"),
+               "new90": t("registered in the last 90 days", "terdaftar 90 hari terakhir"), "foreign": t("foreign letters", "memakai huruf asing"), "mail": t("can receive e-mail", "bisa menerima email"), "official": t("redirects to the official domain", "mengarah ke domain resmi")}  # fmt: skip
+        kinds = {"tld": t("other ending", "akhiran lain"), "homoglyph": t("similar characters", "karakter mirip"), "foreign": t("foreign letters", "huruf asing"), "dictionary": t("extra word", "kata tambahan"), "omission": t("missing letter", "huruf hilang"),
+                 "transposition": t("swapped letters", "huruf tertukar"), "repetition": t("doubled letter", "huruf ganda"), "hyphenation": t("added hyphen", "tanda hubung"), "subdomain": t("joined address", "alamat disambung"), "replacement": t("neighbouring key", "tombol sebelah"),
+                 "vowel": t("other vowel", "vokal lain"), "insertion": t("extra letter", "huruf tambahan")}  # fmt: skip
+        blocks: list[list[Any]] = [["p", t(f"{self.n(len(found))} registered names resemble the {len(mine)} monitored domains. {self.n(len(bad))} of them are rated critical or high.", f"{self.n(len(found))} nama terdaftar mirip dengan {len(mine)} domain yang dipantau. {self.n(len(bad))} di antaranya dinilai kritis atau tinggi.")],
+            ["table", [t("Official domain", "Domain resmi"), "Registrar", t("Expires", "Berlaku sampai"), t("Look-alikes", "Domain mirip"), t("Last scan", "Pemindaian terakhir")],
+             [[d.name, (d.profile.get("whois") or {}).get("registrar") or "—", ((d.profile.get("whois") or {}).get("expires") or "—")[:10], self.n(sum(x.domain_id == d.id for x in found)), day(d.checked_at, self.lang)] for d in mine], [46, 52, 26, 22, 28]]]  # fmt: skip
+        if risky:
+            blocks += [["h2", t("Names That Need Attention", "Domain yang Perlu Diperhatikan")],
+                       ["table", ["Domain", t("Risk", "Risiko"), t("Registered", "Terdaftar"), "Registrar", "HTTP", t("Hosted in", "Lokasi server"), t("Reason", "Alasan")],
+                        [[x.name, tr(x.risk, self.lang, cap=True), day(x.registered_at, self.lang) if x.registered_at else "—", x.registrar[:60] or "—", str(x.http_status or "—"), country(x.country, self.lang) if x.country else "—",
+                          "; ".join([kinds.get(x.technique, x.technique), *(why[r] for r in x.reasons if r in why)])] for x in risky[:cap]], [38, 16, 22, 30, 12, 20, 36]]]  # fmt: skip
+            if len(risky) > cap:
+                blocks.append(["note", t(f"The table lists the {cap} most urgent of {self.n(len(risky))}.", f"Tabel memuat {cap} yang paling mendesak dari {self.n(len(risky))}.")])
+        blocks.append(["note", t("A similar name is not proof of bad intent, and the server location says nothing about the owner. Confirm ownership before asking for a takedown.", "Nama yang mirip bukan bukti niat jahat, dan lokasi server tidak menunjukkan pemiliknya. Pastikan kepemilikannya sebelum meminta takedown.")])
+        self.chapter(t("Domain Monitoring", "Pemantauan Domain"), blocks)
+        if bad:
+            names = self.join([x.name for x in bad], 5)
+            self.actions.append(("high", t(f"Check the look-alike domains {names}. Block them on the e-mail gateway, proxy and DNS, and ask the registrar for a takedown when they misuse the brand.", f"Periksa domain mirip {names}. Blokir di email gateway, proxy, dan DNS, lalu minta takedown ke registrar kalau menyalahgunakan merek.")))
+
     def unclear(self) -> None:
         t, cap = self.t, PER_ASSET.get(self.detail, 12)
         hit = [e for e in self.case.exposures if e.check]
@@ -414,6 +453,7 @@ class Writer:
         self.news()
         self.named()
         self.unclear()
+        self.domains()
         self.handled()
         vectors = self.db.execute(select(Vulnerability.id, Vulnerability.cvss_v3_vector, Vulnerability.cvss_v4_vector).where(Vulnerability.id.in_(list(c.cves)))).all()
         remote = {i for i, a, b in vectors if (p := vector_parts(a or b)).get("AV") == "N" and p.get("PR") == "N"}

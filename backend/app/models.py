@@ -765,6 +765,51 @@ class Asset(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 
+class CustomerDomain(Base):
+    """A domain of a customer. Names that resemble it are searched every day."""
+
+    __tablename__ = "customer_domains"
+    id: Mapped[int] = pk()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str]
+    status: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending")  # pending | scanning | ok | error
+    error: Mapped[str] = mapped_column(default="", server_default="")
+    candidates: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    profile: Mapped[dict[str, Any]] = jdict()  # the same facts as DomainLookalike.data, about the domain itself
+    attempted_at: Mapped[datetime | None]
+    checked_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (UniqueConstraint("customer_id", "name"),)
+
+
+class DomainLookalike(Base):
+    """A registered name that can be mistaken for a customer's domain."""
+
+    __tablename__ = "domain_lookalikes"
+    id: Mapped[int] = pk()
+    domain_id: Mapped[int] = mapped_column(ForeignKey("customer_domains.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str]
+    technique: Mapped[str] = mapped_column(String(16))
+    risk: Mapped[str] = mapped_column(String(16), default="", server_default="")  # empty until it was examined
+    reasons: Mapped[list[str]] = tlist()
+    status: Mapped[str] = mapped_column(String(16), default="open", server_default="open")  # open | acknowledged | takedown | safe
+    note: Mapped[str] = mapped_column(default="", server_default="")
+    registered_at: Mapped[datetime | None]
+    expires_at: Mapped[datetime | None]
+    registrar: Mapped[str] = mapped_column(default="", server_default="")
+    country: Mapped[str | None] = mapped_column(String(2))
+    ip: Mapped[str | None]
+    http_status: Mapped[int | None]
+    data: Mapped[dict[str, Any]] = jdict()  # whois, dns, hosting, web
+    whois_at: Mapped[datetime | None]
+    first_seen: Mapped[datetime] = created()
+    checked_at: Mapped[datetime | None]
+    gone_at: Mapped[datetime | None]
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    handled_at: Mapped[datetime | None]
+    __table_args__ = (UniqueConstraint("domain_id", "name"),)
+
+
 class AssetAlert(Base):
     """One intelligence record that matters to one asset, or to a customer as a whole when asset_id is empty."""
 

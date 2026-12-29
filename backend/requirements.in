@@ -21,4 +21,7 @@ psutil
 pgvector
 pycountry
 email-validator
+dnspython
+idna
 python-json-logger
+openpyxl

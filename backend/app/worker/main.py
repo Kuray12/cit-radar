@@ -22,6 +22,7 @@ from app.ingest.base import ConnectorError
 from app.ingest.registry import close_interrupted, missing_setup, run_sync
 from app.ingest.threats import geolocate
 from app.intel.correlate import alert_epss, alert_new, run_correlation
+from app.intel.domains import due
 from app.logs import setup_logging
 from app.models import AppSetting, IntelligenceSource, Job, Report, ScheduledReport
 from app.notify import notify
@@ -82,6 +83,12 @@ def job_asset_history(db, payload: dict) -> dict:
     enqueue(db, "match_assets", dedupe="match_assets", priority=2)
     db.commit()
     return result
+
+
+def job_domain_check(db, payload: dict) -> dict:
+    from app.intel.domains import scan
+
+    return scan(db, payload["domain_id"], stop.is_set)
 
 
 def job_embed(db, _payload: dict) -> dict:
@@ -160,6 +167,7 @@ HANDLERS = {
     "ai_health": job_ai_health, "summarize_news": job_summarize_news, "retention": job_retention,
     "notify": job_notify, "deliver_report": job_deliver_report, "daily_assets": job_daily_assets,
     "match_assets": job_match_assets, "asset_history": job_asset_history,
+    "domain_check": job_domain_check,
 }  # fmt: skip
 
 
@@ -263,6 +271,8 @@ def tick(db) -> dict[str, int]:
         prio = 5 if s.last_success_at else 4 if s.kind == "nvd" else 3
         queued += enqueue(db, "sync_source", {"source_id": s.id, "trigger": "schedule"}, dedupe=f"sync:{s.id}",
                           priority=prio, max_attempts=1, delay=order if prio == 3 else 0) is not None  # fmt: skip
+    for domain in due(db):
+        queued += enqueue(db, "domain_check", {"domain_id": domain}, dedupe=f"domain:{domain}", priority=6, max_attempts=2) is not None
     for sched in db.scalars(select(ScheduledReport).where(ScheduledReport.enabled)):
         if sched.next_run_at is None:
             sched.next_run_at = next_run(sched.cron, sched.timezone)

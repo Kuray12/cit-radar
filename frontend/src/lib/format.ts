@@ -32,6 +32,9 @@ export function ago(v: string | null | undefined): string {
 }
 export const bytes = (v: number) => (v >= 1048576 ? `${dec(v / 1048576)} MB` : `${Math.max(1, Math.round(v / 1024))} KB`);
 const words = (v: string) => v.replace(/[_-]+/g, " ").replace(/\b(ai|ioc|cve|kev|cisa|osv|nvd|ip|url)\b/gi, (c) => c.toUpperCase()).replace(/^\w/, (c) => c.toUpperCase());
+export function countryName(code: string): string {
+  try { return new Intl.DisplayNames([locale()], { type: "region" }).of(code) ?? code; } catch { return code; }
+}
 export const human = (v: string) => t(words(v));
 
 export const SEV: Record<Severity, string> = {

@@ -56,6 +56,13 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 }
 export const get = <T,>(path: string, query?: Query) => api<T>("GET", path + qs(query));
 
+/** Send a file and read the JSON answer. */
+export async function sendFile<T>(path: string, file: File, query: Query = {}): Promise<T> {
+  const res = await fetch(url(path, { ...query, name: file.name }), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf }, credentials: "same-origin", body: file });
+  if (!res.ok) throw await failure(res);
+  return (await res.json()) as T;
+}
+
 /** Send a file as it is. */
 export async function upload(path: string, file: File): Promise<void> {
   const res = await fetch(url(path, { name: file.name }), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf }, credentials: "same-origin", body: file });

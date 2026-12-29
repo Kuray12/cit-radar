@@ -2,15 +2,17 @@
 
 import { t, tx } from "@/lib/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowRight, Boxes, Building2, FileText, Flame, Loader2, Pencil, Plus, Search, SearchCheck, Siren, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Boxes, Building2, FileSpreadsheet, FileText, Flame, Loader2, Pencil, Plus, Search, SearchCheck, Siren, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { AssetForm } from "@/components/assets/asset-form";
+import { Domains } from "@/components/assets/domains";
+import { ImportDialog } from "@/components/assets/import-dialog";
 import { assetIcon, Avatar, RiskBar, Tile } from "@/components/assets/risk";
 import { RiskPanel, ScoreBadge } from "@/components/assets/score";
 import { Gate, useMe } from "@/components/shell/me";
-import { Badge, Button, buttonClass, Dialog, Empty, ErrorNote, Field, Input, Loading, PageHeader, Textarea } from "@/components/ui";
+import { Badge, Button, buttonClass, Dialog, Empty, ErrorNote, Field, Input, Loading, PageHeader, Tabs, Textarea } from "@/components/ui";
 import { api, get } from "@/lib/api";
 import { ago, num } from "@/lib/format";
 import { useAction } from "@/lib/hooks";
@@ -79,7 +81,7 @@ function Overview({ customers, manage }: { customers: Customer[]; manage: boolea
   const add = manage && <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />{tx("Add customer")}</Button>;
   return (
     <>
-      <PageHeader title={t("Customers & Assets")} description={t("Register what your customers run. Every asset is compared with new vulnerabilities, campaigns, threat actors and attacks.")} actions={customers.length > 0 && add} />
+      <PageHeader title={t("Customers & Assets")} description={t("Register the assets and domains of your customers. Assets are compared with new threats, and look-alike domains are searched every day.")} actions={customers.length > 0 && add} />
       {!customers.length ? <Start title={t("No customers yet")} action={add} /> : <>
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Tile label={t("Customers")} value={customers.length} icon={Building2} />
@@ -102,6 +104,8 @@ function Overview({ customers, manage }: { customers: Customer[]; manage: boolea
                   {c.assets > 0 && <Badge>{tx("Assets: {0}", num(c.assets))}</Badge>}
                   {c.alerts.kev > 0 && <Badge color="var(--color-critical)">{tx("Exploited: {0}", num(c.alerts.kev))}</Badge>}
                   {c.alerts.check > 0 && <Badge color="var(--color-medium)">{tx("Needs check: {0}", num(c.alerts.check))}</Badge>}
+                  {c.domains > 0 && <Badge>{tx("Domains: {0}", num(c.domains))}</Badge>}
+                  {c.lookalikes > 0 && <Badge color="var(--color-high)">{tx("Dangerous look-alikes: {0}", num(c.lookalikes))}</Badge>}
                 </span>
               </Link>
             </li>
@@ -146,6 +150,8 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
   const { run } = useAction("assets", "customers", "asset-alerts");
   const [form, setForm] = useState<Asset | "new" | null>(null);
   const [editing, setEditing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const view = useSearchParams().get("view") === "domains" ? "domains" : "assets";
   const [q, setQ] = useState("");
   const { data, error } = useQuery({
     queryKey: ["assets", customer.id],
@@ -159,6 +165,7 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
   });
   const alerts = `/assets/alerts?customer=${customer.id}`;
   const add = manage && <Button variant="primary" onClick={() => setForm("new")}><Plus className="size-4" aria-hidden />{tx("Add asset")}</Button>;
+  const bulk = manage && <Button onClick={() => setImporting(true)}><FileSpreadsheet className="size-4" aria-hidden />{tx("Import Excel/CSV")}</Button>;
   const remove = () => { if (confirm(t("Delete \"{0}\" with all its assets and alerts?", customer.name))) void run("del", () => api("DELETE", `/customers/${customer.id}`), t("Customer deleted")).then((ok) => { if (ok) router.replace("/assets"); }); };
   const shown = (data ?? []).filter((a) => matches(q, a.name, a.model, a.version, ...a.products.map((p) => p.product))).sort(byRisk);
   return (
@@ -170,10 +177,12 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
           {manage && <><Button size="icon" aria-label={t("Edit customer")} title={t("Edit customer")} onClick={() => setEditing(true)}><Pencil className="size-4" /></Button><Button size="icon" aria-label={t("Delete {0}", customer.name)} title={t("Delete {0}", customer.name)} onClick={remove}><Trash2 className="size-4" /></Button></>}
           <Link href={alerts} className={buttonClass()}><Siren className="size-4" aria-hidden />{tx("Alerts")}</Link>
           {canReport && !!data?.length && <Link href={`/reports/generate?customer=${customer.id}`} className={buttonClass()}><FileText className="size-4" aria-hidden />{tx("Generate Report")}</Link>}
-          {!!data?.length && add}
+          {view === "assets" && !!data?.length && <>{bulk}{add}</>}
         </div>
       </div>
-      {error ? <ErrorNote error={error} /> : !data ? <Loading /> : <>
+      <Tabs label={customer.name} value={view} onChange={(v) => router.replace(`/assets?customer=${customer.id}${v === "domains" ? "&view=domains" : ""}`, { scroll: false })}
+        tabs={[["assets", t("Assets ({0})", num(data?.length ?? customer.assets))], ["domains", t("Domain Monitoring ({0})", num(customer.domains))]] as const} />
+      {view === "domains" ? <Domains customer={customer} manage={manage} /> : error ? <ErrorNote error={error} /> : !data ? <Loading /> : <>
         {(data.length > 0 || customer.alerts.affected > 0) && <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Tile label={t("Assets")} value={data.length} icon={Boxes} />
           <Tile label={t("Active alerts")} value={customer.alerts.affected} icon={Siren} tone="text-high" href={alerts} />
@@ -181,7 +190,7 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
           <Tile label={t("Needs check")} value={customer.alerts.check} icon={SearchCheck} tone="text-medium" href={`${alerts}&state=check`} />
         </div>}
         {data.length > 0 && <RiskPanel customer={customer} />}
-        {!data.length ? <Start customer title={t("No assets yet")} action={add} /> : <>
+        {!data.length ? <Start customer title={t("No assets yet")} action={manage && <span className="flex flex-wrap justify-center gap-2">{add}{bulk}</span>} /> : <>
           {data.length > 6 && <Filter value={q} onChange={setQ} label={t("Search an asset")} />}
           <ul className={GRID}>
             {shown.map((a) => <AssetCard key={a.id} asset={a} manage={manage} onEdit={() => setForm(a)} onDelete={() => { if (confirm(t("Delete the asset \"{0}\" and its alerts?", a.name))) void run("del", () => api("DELETE", `/assets/${a.id}`), t("Asset deleted")); }} />)}
@@ -191,6 +200,7 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
         </>}
       </>}
       {form && <AssetForm customer={customer} asset={form === "new" ? null : form} onClose={() => setForm(null)} />}
+      {importing && <ImportDialog customer={customer} onClose={() => setImporting(false)} />}
       {editing && <CustomerForm customer={customer} onClose={() => setEditing(false)} />}
     </>
   );

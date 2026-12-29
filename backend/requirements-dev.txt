@@ -72,6 +72,10 @@ dnspython==2.9.2
     #   email-validator
 email-validator==2.4.0
     # via -r requirements.txt
+et-xmlfile==2.0.0
+    # via
+    #   -r requirements.txt
+    #   openpyxl
 fastapi==0.169.1
     # via -r requirements.txt
 feedparser==6.0.14
@@ -137,6 +141,8 @@ numpy==2.5.5
     #   -r requirements.txt
     #   contourpy
     #   matplotlib
+openpyxl==3.1.5
+    # via -r requirements.txt
 opentelemetry-api==1.46.2
     # via
     #   -r requirements.txt

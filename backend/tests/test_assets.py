@@ -1,6 +1,9 @@
-from datetime import timedelta
+import io
+import zipfile
+from datetime import datetime, timedelta
 from itertools import pairwise
 
+import openpyxl
 import pytest
 from sqlalchemy import select
 
@@ -8,6 +11,7 @@ from app import demo
 from app.db import now
 from app.ingest.vulns import normalize_nvd
 from app.intel import assets as engine
+from app.intel import domains, lookalike, sheet, whois
 from app.intel.relations import RelationBatch
 from app.intel.versions import compare, end_of_range, evaluate
 from app.models import (
@@ -273,3 +277,122 @@ def test_customer_reports_need_the_asset_permission(db, world, make_user, sign_i
     assert v.post("/reports/customers", json={"customer_id": world[0].id}).status_code == 403
     assert v.get(f"/reports/{r.id}").status_code == 404 and v.get(f"/reports/{r.id}/files/pdf").status_code == 404
     assert v.get("/reports").json()["total"] == 0
+
+
+# ----------------------------------------------------------------------- import and domain monitoring
+def workbook(*rows) -> bytes:
+    book = openpyxl.Workbook()
+    for r in rows:
+        book.active.append(r)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_sheets_are_read_with_the_mistakes_that_excel_makes():
+    rows = sheet.read("a.xlsx", workbook(["Daftar aset"], ["Nama Aset", "Model (opsional)", "Versi"], ["FW", "FortiGate", "7.2.5"], [None, None, None],
+                                         ["Web", None, datetime(2007, 2, 10)], ["DB", "x", 7.1], ["X", "", "1"], ["Mail", "", None], ["Core", "IOS", 17]))  # fmt: skip
+    assert [(r.row, r.name, r.version, r.problem, r.warning) for r in rows] == [
+        (3, "FW", "7.2.5", "", ""), (5, "Web", "2007-02-10 00:00:00", "date", ""), (6, "DB", "7.1", "", "number"), (7, "X", "1", "name", ""), (8, "Mail", "", "version", ""), (9, "Core", "17", "", "number")]  # fmt: skip
+    assert [r.version for r in sheet.read("a.csv", "sep=;\nAsset name;Version\nFW é;7.2.5\n".encode("cp1252"))] == ["7.2.5"]
+    assert len(sheet.read("t.xlsx", sheet.template())) == 3
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml", b"0" * (sheet.MAX_UNPACKED + 1))
+    for name, data, why in (("a.exe", b"MZ", "kind"), ("a.xlsx", b"PKbroken", "broken"), ("a.csv", b"foo,bar\n1,2", "heads"), ("a.csv", b"name,version\n", "empty"), ("a.xlsx", bomb.getvalue(), "large"), ("a.csv", b"PK\3\4", "kind")):
+        with pytest.raises(ValueError, match=f"^{why}$"):
+            sheet.read(name, data)
+
+
+def test_assets_are_imported_after_a_preview(db, sign_in):
+    c = sign_in("analyst")
+    cid = c.post("/customers", json={"name": "PT Impor"}).json()["id"]
+    c.post("/assets", json={"customer_id": cid, "name": "FW", "model": "FortiGate", "version": "7.2.4"})
+    data = b"name,model,version\nFW,FortiGate,7.2.5\nWeb,Tomcat,9.0.80\nWeb,tomcat,9.0.81\nBad,,\n"
+    path = f"/customers/{cid}/assets/import?name=a.csv"
+    seen = c.post(path, content=data).json()
+    assert [r["action"] for r in seen["rows"]] == ["update", "new", "error", "error"] and seen["rows"][2]["problem"] == "repeated"
+    assert len(c.get(f"/assets?customer_id={cid}").json()) == 1, "a preview stores nothing"
+    assert c.post(f"{path}&save=true", content=data).json()["counts"] == {"new": 1, "update": 1, "same": 0, "error": 2}
+    assert sorted((a["name"], a["version"]) for a in c.get(f"/assets?customer_id={cid}").json()) == [("FW", "7.2.5"), ("Web", "9.0.80")]
+    assert c.post(path, content=b"\0\1").status_code == 422 and c.post("/customers/999999/assets/import?name=a.csv", content=data).status_code == 404
+
+
+def test_look_alike_names_and_their_risk():
+    v = lookalike.variants("contohbank.co.id")
+    assert {"contohbank.com": "tld", "c0ntohbank.co.id": "homoglyph", "contohbank-login.com": "dictionary", "contobank.co.id": "omission"}.items() <= v.items()
+    assert "contohbank.co.id" not in v and len(v) <= lookalike.LIMIT and any(k.startswith("xn--") for k in v)
+    assert lookalike.registrable("https://www.portal.Contoh.co.id/x?y") == "contoh.co.id"
+    for bad in ("co.id", "localhost", "10.0.0.1", "a b.com", "-x.com", ""):
+        with pytest.raises(ValueError):
+            lookalike.registrable(bad)
+    at = now()
+    page = {"web": {"status": 200, "login": True, "brand": ["contohbank"]}}
+    for data, days, listed, risk in ((page, 10, False, "critical"), (page, 4000, False, "high"), ({}, 4000, True, "critical"), ({}, 4000, False, "low"), ({"web": {"status": 200}}, 5, False, "high"),
+                                     ({"web": {"status": 200, "parked": True}}, 5, False, "medium"), ({"web": {"status": 301, "official": True}}, 4000, False, "low"), ({"dns": {"mx": ["m"]}}, 200, False, "medium")):  # fmt: skip
+        assert lookalike.rate(data, "tld", at - timedelta(days=days), listed, at)[0] == risk, (data, days)
+
+
+def test_registration_data_is_read_from_both_protocols():
+    rdap = {"events": [{"eventAction": "registration", "eventDate": "2026-12-01T10:00:00Z"}], "status": ["active"], "nameservers": [{"ldhName": "NS1.X.COM."}], "secureDNS": {"delegationSigned": False},
+            "entities": [{"roles": ["registrar"], "publicIds": [{"type": "IANA Registrar ID", "identifier": "9"}], "vcardArray": ["vcard", [["fn", {}, "text", "Reg Inc"]]],
+                          "entities": [{"roles": ["abuse"], "vcardArray": ["vcard", [["email", {}, "text", "abuse@reg.example"]]]}]},
+                         {"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "REDACTED FOR PRIVACY"], ["adr", {"cc": "ID"}, "text", ["", "", "", "Jakarta", "", "", ""]]]]}]}  # fmt: skip
+    r = whois.parse_rdap(rdap)
+    assert (r["registrar"], r["abuse_email"], r["registrant"], r["created"][:10], r["nameservers"]) == ("Reg Inc", "abuse@reg.example", {"country": "ID", "region": "Jakarta"}, "2026-12-01", ["ns1.x.com"])
+    w = whois.parse_whois("Domain Name: X.CO\nRegistrar: Reg\nCreation Date: 2020-01-02T03:04:05Z\nName Server: A.B.C\nDomain Status: ok https://icann.org/epp#ok\nRegistrant Country: SG\n>>> Last update: x")
+    assert (w["registrar"], w["created"][:10], w["nameservers"], w["status"], w["registrant"]) == ("Reg", "2020-01-02", ["a.b.c"], ["ok"], {"country": "SG"})
+    assert whois.parse_whois("No match for X.CO") is None and whois.when("02-Jan-2020") == whois.when("2020.01.02") == "2020-01-02T00:00:00+00:00" and whois.when("soon") is None
+
+
+class FakeDoh:
+    zone = {"contohbank.com", "contohbank-login.com", "contobank.co.id"}
+
+    def ask(self, name, kind):
+        return ("NOERROR", ["ns1.x."]) if name in self.zone and kind == "NS" else ("NXDOMAIN", [])
+
+
+def test_a_scan_stores_reports_once_and_notices_changes(db, sign_in, monkeypatch):
+    c = sign_in("analyst")
+    cid = c.post("/customers", json={"name": "Contoh Bank"}).json()["id"]
+    did = c.post(f"/customers/{cid}/domains", json={"name": "www.contohbank.co.id"}).json()["id"]
+    assert c.post(f"/customers/{cid}/domains", json={"name": "contohbank.co.id"}).status_code == 409 and db.scalar(select(Job).where(Job.kind == "domain_check"))
+
+    def facts(_doh, name, _official, _brands, _known):
+        web = {"status": 200, "login": name == "contohbank-login.com", "brand": ["contohbank"] if name == "contohbank-login.com" else [], "title": "=1+1"}
+        return {"dns": {"mx": []}, "ip": "93.184.216.34", "hosting": {"country": "US"}, "web": web, "whois": {"created": "2026-12-20T00:00:00+00:00" if "login" in name else "2001-01-01T00:00:00+00:00", "registrar": "Reg"}}
+
+    monkeypatch.setattr(domains, "Doh", FakeDoh)
+    monkeypatch.setattr(domains, "inspect", facts)
+    assert domains.scan(db, did)["registered"] == 3
+    page = c.get(f"/customers/{cid}/lookalikes").json()
+    assert page["total"] == 3 and (page["items"][0]["name"], page["items"][0]["risk"], page["items"][0]["country"]) == ("contohbank-login.com", "critical", "US")
+    notes = lambda: db.scalars(select(Notification).where(Notification.category == "domain")).all()  # noqa: E731
+    assert [(n.permission, n.customer_id, n.severity) for n in notes()] == [("assets.read", cid, "critical")]
+    x = page["items"][0]["id"]
+    assert c.put(f"/lookalikes/{x}", json={"status": "takedown", "note": "sent"}).status_code == 200 and c.get(f"/lookalikes/{x}").json()["data"]["whois"]["registrar"] == "Reg"
+    assert "'=1+1" in c.get(f"/customers/{cid}/lookalikes/export.csv").text
+    monkeypatch.setattr(FakeDoh, "zone", {"contohbank-login.com", "contohbank.com"})
+    domains.scan(db, did)
+    assert len(notes()) == 1 and [i["name"] for i in c.get(f"/customers/{cid}/lookalikes?state=gone").json()["items"]] == ["contobank.co.id"]
+    assert next(d for d in c.get("/customers").json() if d["id"] == cid)["lookalikes"] == 1
+    writer = cust.Writer(db, cust.load(db, cid), "id", "standard")
+    writer.domains()
+    assert "contohbank-login.com" in str(writer.chapters) and writer.actions[0][0] == "high"
+
+    monkeypatch.setattr(FakeDoh, "ask", lambda *_: ("FAILED", []))
+    assert "error" in domains.scan(db, did) and c.get(f"/customers/{cid}/lookalikes").json()["total"] == 2, "an unreachable resolver removes nothing"
+    v = sign_in("viewer")
+    for path in (f"customers/{cid}/domains", f"customers/{cid}/lookalikes", f"customers/{cid}/lookalikes/export.csv", f"lookalikes/{x}", "assets/import/template"):
+        assert v.get(f"/{path}").status_code == 403, path
+    for call in (v.post(f"/customers/{cid}/domains", json={"name": "a.com"}), v.delete(f"/domains/{did}"), v.post(f"/domains/{did}/scan"), v.put(f"/lookalikes/{x}", json={"status": "safe"}),
+                 v.post(f"/customers/{cid}/assets/import?name=a.csv", content=b"name,version\nab,1")):  # fmt: skip
+        assert call.status_code == 403
+
+
+def test_a_look_alike_site_cannot_lead_the_server_inside(monkeypatch):
+    class Doh:
+        def addresses(self, host, _port=0):
+            return ["127.0.0.1"]
+
+    assert domains.website(Doh(), "evil.example", "contoh.co.id", []) == {"status": None, "error": "BlockedAddress"}

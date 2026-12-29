@@ -5,7 +5,8 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session, aliased
 from app.db import get_db, now
 from app.ingest.base import ConnectorError
 from app.intel import assets as engine
-from app.intel import score
+from app.intel import score, sheet
 from app.intel.serialize import PATHS
 from app.models import (
     AppSetting,
@@ -21,6 +22,8 @@ from app.models import (
     AssetAlert,
     AssetAlertEvent,
     Customer,
+    CustomerDomain,
+    DomainLookalike,
     IntelligenceSource,
     Role,
     ScheduledReport,
@@ -32,6 +35,7 @@ from app.worker.jobs import enqueue
 
 router = APIRouter(tags=["assets"])
 OPEN = AssetAlert.status != "resolved"
+DANGEROUS = DomainLookalike.risk.in_(["critical", "high"]) & DomainLookalike.gone_at.is_(None) & (DomainLookalike.status != "safe")
 CERTAIN = AssetAlert.state.in_(["affected", "claim"])
 
 
@@ -79,6 +83,9 @@ NONE = {"affected": 0, "check": 0, "critical": 0, "high": 0, "kev": 0}
 @router.get("/customers")
 def list_customers(p: Principal = Depends(require("assets.read")), db: Session = Depends(get_db)):
     size = dict(db.execute(select(Asset.customer_id, func.count()).group_by(Asset.customer_id)).tuples().all())
+    domains = dict(db.execute(select(CustomerDomain.customer_id, func.count()).group_by(CustomerDomain.customer_id)).tuples().all())
+    bad = dict(db.execute(select(CustomerDomain.customer_id, func.count()).join(DomainLookalike, DomainLookalike.domain_id == CustomerDomain.id)
+                          .where(DANGEROUS).group_by(CustomerDomain.customer_id)).tuples().all())  # fmt: skip
     alerts, risk, old = _counts(db, AssetAlert.customer_id), score.scores(db), score.before(db)
 
     def risk_of(c: Customer) -> dict[str, Any] | None:
@@ -86,7 +93,7 @@ def list_customers(p: Principal = Depends(require("assets.read")), db: Session =
             return None
         return {"score": r["score"], "level": r["level"], "change": r["score"] - old[c.id][1] if c.id in old else None, "since": old[c.id][0] if c.id in old else None}
 
-    return [{"id": c.id, "name": c.name, "note": c.note, "assets": size.get(c.id, 0), "alerts": alerts.get(c.id, NONE), "risk": risk_of(c)}
+    return [{"id": c.id, "name": c.name, "note": c.note, "assets": size.get(c.id, 0), "domains": domains.get(c.id, 0), "lookalikes": bad.get(c.id, 0), "alerts": alerts.get(c.id, NONE), "risk": risk_of(c)}
             for c in db.scalars(select(Customer).order_by(func.lower(Customer.name)))]  # fmt: skip
 
 
@@ -188,7 +195,7 @@ def find_products_at_nvd(body: NvdQuery, p: Principal = Depends(require("assets.
         raise HTTPException(502, "NVD cannot be reached right now. Try again in a minute.") from exc
 
 
-def _store_asset(db: Session, a: Asset, body: AssetIn) -> None:
+def _store_asset(db: Session, a: Asset, body: AssetIn, compare: bool = True) -> None:
     _customer(db, body.customer_id)
     a.customer_id, a.name, a.model, a.version = body.customer_id, body.name, body.model, body.version
     a.auto = body.products is None
@@ -197,7 +204,8 @@ def _store_asset(db: Session, a: Asset, body: AssetIn) -> None:
     a.scanned_at = None
     db.add(a)
     db.flush()
-    enqueue(db, "match_assets", {"asset_id": a.id}, dedupe=f"match_asset:{a.id}", priority=1)
+    if compare:
+        enqueue(db, "match_assets", {"asset_id": a.id}, dedupe=f"match_asset:{a.id}", priority=1)
     done = _history(db)
     for x in a.products:
         if engine.history_key(x["key"]) not in done:
@@ -236,6 +244,67 @@ def delete_asset(asset_id: int, request: Request, p: Principal = Depends(require
     audit(db, "asset.delete", user=p.user, request=request, target=a.name)
     db.delete(a)
     db.commit()
+
+
+@router.get("/assets/import/template")
+def import_template(p: Principal = Depends(require("assets.read"))):
+    return Response(sheet.template(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="cit-radar-assets.xlsx"'})  # fmt: skip
+
+
+@router.post("/customers/{customer_id}/assets/import")
+async def import_assets(customer_id: int, request: Request, name: str = Query(min_length=3, max_length=200), save: bool = False,
+                        p: Principal = Depends(require("assets.manage")), db: Session = Depends(get_db)):  # fmt: skip
+    """Read assets from an Excel or CSV file, which is the request body. Without `save` it only shows what would happen."""
+    rate_limit(f"asset-import:{p.user.id}", 20, 60)
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > MAX_PROOF:
+            raise HTTPException(413, "The file is larger than 2 MB")
+    return await run_in_threadpool(_import, db, customer_id, name, bytes(data), save, request, p)
+
+
+def _import(db: Session, customer_id: int, filename: str, data: bytes, save: bool, request: Request, p: Principal) -> dict[str, Any]:
+    c = _customer(db, customer_id)
+    try:
+        rows = sheet.read(filename, data)
+    except ValueError as exc:
+        raise HTTPException(422, sheet.PROBLEMS[str(exc)]) from exc
+    cat = engine.catalog(db)
+    have = {(a.name.lower(), a.model.lower()): a for a in db.scalars(select(Asset).where(Asset.customer_id == c.id))}
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for r in rows:
+        problem, key = r.problem, (r.name.lower(), r.model.lower())
+        if not problem:
+            try:
+                body = AssetIn(customer_id=c.id, name=r.name, model=r.model, version=r.version)
+                key = (body.name.lower(), body.model.lower())
+            except ValidationError as exc:
+                problem = {"name": "name", "model": "long"}.get(str(exc.errors()[0]["loc"][0]), "version")
+        if not problem and key in seen:
+            problem = "repeated"
+        old = have.get(key)
+        action = "error" if problem else "same" if old and old.version == body.version else "update" if old else "new"
+        found = [] if problem else engine.recognise(cat, body.name, body.model)
+        if not problem:
+            seen.add(key)
+            if save and action in ("new", "update"):
+                a = old or Asset()
+                if old and not old.auto:  # keep the products that a person chose
+                    body.products = [ProductIn(**{k: x[k] for k in ("key", "vendor", "product")}) for x in old.products]
+                _store_asset(db, a, body, compare=False)
+        out.append({"row": r.row, "name": r.name, "model": r.model, "version": r.version, "action": action, "problem": problem, "warning": r.warning if not problem else "",
+                    "old_version": old.version if old and action == "update" else None, "products": [x.product for x in found]})  # fmt: skip
+    counts = {k: sum(x["action"] == k for x in out) for k in ("new", "update", "same", "error")}
+    if save and counts["new"] + counts["update"]:
+        enqueue(db, "match_assets", priority=1)  # one comparison for all rows
+        audit(db, "asset.import", user=p.user, request=request, target=c.name, new=counts["new"], updated=counts["update"])
+        db.commit()
+    else:
+        db.rollback()
+    return {"rows": out, "counts": counts, "saved": save}
 
 
 # ----------------------------------------------------------------------- alerts

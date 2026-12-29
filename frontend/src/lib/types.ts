@@ -114,11 +114,34 @@ export interface Note { id: number; category: string; severity: Severity; title:
 export interface GraphData { nodes: { id: string; type: string; entity_id: number; title: string; path: string; severity: Severity; level: number }[]; edges: { id: number; source: string; target: string; rel_type: string; confidence: string; basis: string; evidence: EvidenceLink[] }[]; truncated: boolean }
 
 export interface AlertCounts { affected: number; check: number; critical: number; high: number; kev: number }
-export interface Customer { id: number; name: string; note: string; assets: number; alerts: AlertCounts; risk: { score: number; level: Severity; change: number | null; since: string | null } | null }
+export interface Customer { id: number; name: string; note: string; assets: number; domains: number; lookalikes: number; alerts: AlertCounts; risk: { score: number; level: Severity; change: number | null; since: string | null } | null }
 export interface AssetProduct { key: string; vendor: string; product: string; cves?: number }
 export interface Asset {
   id: number; customer_id: number; name: string; model: string; version: string; products: AssetProduct[]; auto: boolean; version_note: string;
   scanned_at: string | null; alerts: AlertCounts; history_pending: boolean;
+}
+export interface ImportResult {
+  saved: boolean; counts: { new: number; update: number; same: number; error: number };
+  rows: { row: number; name: string; model: string; version: string; action: "new" | "update" | "same" | "error"; problem: string; warning: string; old_version: string | null; products: string[] }[];
+}
+export interface DomainFacts {
+  ip?: string | null; country?: string | null;
+  whois?: { error?: string; registrar?: string; registrar_country?: string; registrar_id?: string; abuse_email?: string; abuse_phone?: string; created?: string | null; updated?: string | null; expires?: string | null;
+    status?: string[]; nameservers?: string[]; dnssec?: boolean | null; source?: string; server?: string; registrant?: { name?: string; organization?: string; email?: string; phone?: string; country?: string; region?: string } };
+  dns?: { a: string[]; aaaa: string[]; ns: string[]; mx: string[]; spf: string; dmarc: string };
+  hosting?: { asn?: string; network?: string; country?: string; owner?: string };
+  web?: { status: number | null; final_status?: number; final_url?: string; hops?: { url: string; status: number }[]; server?: string; title?: string; error?: string; login?: boolean; parked?: boolean; official?: boolean; brand?: string[];
+    certificate?: { issuer?: string; subject?: string; names?: string[]; from?: string; until?: string } };
+}
+export interface CustomerDomain {
+  id: number; name: string; display: string; status: "pending" | "scanning" | "ok" | "error"; error: string; candidates: number; checked_at: string | null; profile: DomainFacts;
+  counts: { registered: number; critical: number; high: number; medium: number; low: number; waiting: number };
+}
+export type LookalikeStatus = "open" | "acknowledged" | "takedown" | "safe";
+export interface Lookalike {
+  id: number; domain_id: number; domain: string; name: string; display: string; technique: string; risk: Severity | ""; reasons: string[]; status: LookalikeStatus; note: string; registered_at: string | null; expires_at: string | null;
+  registrar: string; country: string | null; ip: string | null; http_status: number | null; final_status: number | null; title: string; mail: boolean; owner: string; first_seen: string; checked_at: string | null; gone_at: string | null;
+  data?: DomainFacts; handled_by?: string | null; handled_at?: string | null;
 }
 export interface AssetAlert {
   id: number; customer_id: number; customer: string; asset_id: number | null; asset: string | null; model: string | null; version: string | null; type: string; title: string; path: string;

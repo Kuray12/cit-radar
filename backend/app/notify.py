@@ -13,6 +13,7 @@ CATEGORIES: dict[str, str] = {
     "phishing": "Critical phishing campaigns",
     "incident": "Significant cyber incidents",
     "asset": "Customer assets at risk",
+    "domain": "Look-alike domains of customers",
     "source_failure": "Source integration failures",
     "ai_tokens": "AI token threshold alerts",
     "report_failure": "Failed reports",

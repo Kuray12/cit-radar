@@ -104,6 +104,18 @@ is also in the log.
 | AI answers list evidence without analysis | No model, a limit was reached, or the model cited no evidence; the answer says which |
 | AI requests time out | Raise the timeout in AI Settings or use a smaller model |
 
+## Customers: asset import and domain monitoring
+
+**Import.** On the page of a customer, *Import Excel/CSV* reads the columns asset name, model (optional) and version. It shows
+every row before anything is stored. Keep the version column as Text in Excel, or 7.10 becomes 7.1; the template does this.
+
+**Domain monitoring.** For every domain, a daily scan builds up to 1,600 similar names, asks public DNS which are registered, reads
+their registration (RDAP or WHOIS), DNS, hosting network and certificate, and requests the site's first page once. A new
+dangerous name raises a notification, also on the channels of that customer. The worker needs outbound HTTPS to
+`cloudflare-dns.com` or `dns.google`, to `data.iana.org` and the registries, port 43 for endings without RDAP, and ports 80
+and 443 for the sites. These services see the similar names and the server's address, not the customer's name. Names that are
+registered but have no name servers cannot be found this way.
+
 ## Hardening included
 
 Containers run without root, with a read-only file system and no Linux capabilities, except PostgreSQL, which needs

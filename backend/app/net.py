@@ -46,12 +46,13 @@ def _is_public(ip: str) -> bool:
 class GuardedBackend(httpcore.SyncBackend):
     """Resolves, checks and connects to the same address, so DNS rebinding cannot slip past the check."""
 
-    def __init__(self, allow_private: bool):
+    def __init__(self, allow_private: bool, resolve=None):
         self.allow_private = allow_private
+        self.resolve = resolve or _addresses
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         last: Exception | None = None
-        for ip in _addresses(host, port):
+        for ip in self.resolve(host, port):
             if not _is_public(ip):
                 addr = ipaddress.ip_address(ip.split("%")[0])
                 # Link-local covers cloud metadata endpoints and is never a legitimate target.
@@ -65,9 +66,9 @@ class GuardedBackend(httpcore.SyncBackend):
         raise last or httpcore.ConnectError(f"no address for {host}")
 
 
-def make_client(*, allow_private: bool = False, timeout: float = 60, verify: bool = True) -> httpx.Client:
+def make_client(*, allow_private: bool = False, timeout: float = 60, verify: bool = True, resolve=None) -> httpx.Client:
     transport = httpx.HTTPTransport(verify=verify, trust_env=False)
-    transport._pool._network_backend = GuardedBackend(allow_private)
+    transport._pool._network_backend = GuardedBackend(allow_private, resolve)
     return httpx.Client(
         transport=transport,
         timeout=httpx.Timeout(timeout, connect=15),

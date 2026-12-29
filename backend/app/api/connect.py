@@ -143,7 +143,7 @@ def _store(db: Session, c: Channel, body: ChannelIn) -> None:
     if body.enabled and not c.enabled:
         c.since = now()  # nothing from the time it was off
     c.name, c.kind, c.enabled, c.language, c.min_severity = body.name.strip(), body.kind, body.enabled, body.language, body.min_severity
-    c.customer_id, c.categories = body.customer_id, ["asset"] if body.customer_id else body.categories
+    c.customer_id, c.categories = body.customer_id, ["asset", "domain"] if body.customer_id else body.categories
     c.config = {"recipients": body.recipients} if body.kind == "email" else {"chat_id": body.chat_id}
     c.retry_at, c.failures = None, 0
 

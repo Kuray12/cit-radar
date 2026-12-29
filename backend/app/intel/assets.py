@@ -298,9 +298,12 @@ class Finding:
     is_kev: bool = False
 
 
+LEGAL = r"\b(?:pt|tbk|persero|cv|ltd|limited|inc|incorporated|corp|corporation|co|company|llc|gmbh|plc|pte|sdn|bhd|group)\b|\([^)]*\)"
+
+
 def company(value: str) -> str:
     """A company name without its legal form, to compare a customer with the names on leak sites."""
-    v = re.sub(r"\b(?:pt|tbk|persero|cv|ltd|limited|inc|incorporated|corp|corporation|co|company|llc|gmbh|plc|pte|sdn|bhd|group)\b|\([^)]*\)", " ", value.lower())
+    v = re.sub(LEGAL, " ", value.lower())
     return re.sub(r"[\W_]+", "", v)
 
 

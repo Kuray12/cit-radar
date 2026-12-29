@@ -220,7 +220,7 @@ def pending(db: Session, ch: Channel) -> list[Notification]:
     where = [Notification.created_at >= max(ch.since, now() - WINDOW), Notification.category.in_(ch.categories), ~sent,
              Notification.severity.in_([s for s, r in RANK.items() if r >= RANK[ch.min_severity]])]  # fmt: skip
     if ch.customer_id:
-        where += [Notification.customer_id == ch.customer_id, Notification.category == "asset"]
+        where += [Notification.customer_id == ch.customer_id, Notification.category.in_(["asset", "domain"])]
     return list(db.scalars(select(Notification).where(*where).order_by(Notification.id)))
 
 
