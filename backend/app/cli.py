@@ -1,4 +1,4 @@
-"""Administration commands: init, create-admin, reset-password."""
+"""Administration commands: init, create-admin, reset-password, demo-assets."""
 
 import argparse
 import getpass
@@ -8,6 +8,7 @@ import sys
 
 from sqlalchemy import func, select
 
+from app import demo
 from app.api.ops import seed_templates
 from app.db import session_scope
 from app.ingest.registry import seed_sources
@@ -63,6 +64,17 @@ def reset_password(username: str) -> None:
     print(f"One-time password for {username}: {password}")
 
 
+def demo_assets(remove: bool) -> None:
+    with session_scope() as db:
+        if remove:
+            print(f"{demo.remove(db)} demo customers removed.")
+            return
+        names = [c.name for c in demo.add(db)]
+    print("Added: " + ", ".join(names) if names else "The demo customers already exist.")
+    if names:
+        print("Alerts appear within a minute. Older CVEs are loaded from NVD, one product at a time.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -72,11 +84,14 @@ def main() -> None:
     c.add_argument("--email", required=True)
     c.add_argument("--prompt", action="store_true", help="ask for the password instead of generating one")
     sub.add_parser("reset-password").add_argument("username")
+    sub.add_parser("demo-assets", help="fictional customers and assets for a presentation").add_argument("--remove", action="store_true")
     a = parser.parse_args()
     if a.command == "init":
         init()
     elif a.command == "create-admin":
         create_admin(a.username, a.email, a.prompt)
+    elif a.command == "demo-assets":
+        demo_assets(a.remove)
     else:
         reset_password(a.username)
 

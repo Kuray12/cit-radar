@@ -35,6 +35,9 @@ Lost access: `docker compose exec api python -m app.cli reset-password <username
   alerts close by themselves. An alert that a person resolved stays resolved.
 - **Permissions.** `assets.read` and `assets.manage`. Viewers have neither by default.
 
+**Presentation data.** `docker compose exec api python -m app.cli demo-assets` adds four fictional customers marked "(Demo)" with 13 assets.
+Their alerts come from the real intelligence. `demo-assets --remove` deletes these customers, including anything added to them, and nothing else.
+
 A missing alert is not proof that an asset is safe: a source can be late or leave versions out.
 
 ## Daily checks

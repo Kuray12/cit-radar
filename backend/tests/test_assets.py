@@ -4,6 +4,7 @@ from itertools import pairwise
 import pytest
 from sqlalchemy import select
 
+from app import demo
 from app.db import now
 from app.ingest.vulns import normalize_nvd
 from app.intel import assets as engine
@@ -187,3 +188,16 @@ def test_long_version_lists_are_kept():
     versions = [{"version": f"17.{i}.1", "status": "affected"} for i in range(60)]
     out = normalize_nvd({"id": "CVE-2026-1", "published": "2026-01-01T00:00:00.000", "affected": [{"affectedData": [{"vendor": "Cisco", "product": "IOS XE", "versions": versions}]}]})
     assert len(out["products"][0]["affected"]) == 60
+
+
+def test_demo_customers_leave_nothing_behind(db, world):
+    engine._cache = None
+    assert len(demo.add(db)) == len(demo.CUSTOMERS) and demo.add(db) == []
+    engine.match(db)
+    firewall = db.scalar(select(Asset).where(Asset.name == "Firewall Data Center"))
+    assert alerts(db, asset_id=firewall.id)["CVE-2026-0001"].state == "affected"
+    links = lambda: {n.link for n in db.scalars(select(Notification).where(Notification.category == "asset"))}  # noqa: E731
+    before = links()
+    assert any(f"customer={firewall.customer_id}" in x for x in before)
+    assert demo.remove(db) == len(demo.CUSTOMERS) and demo.remove(db) == 0
+    assert {c.name for c in db.scalars(select(Customer))} == {"PT Contoh Abadi Tbk", "Other Bank"} and len(links()) == 1
