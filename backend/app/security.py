@@ -22,13 +22,17 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db, now, redis_client
-from app.models import AppSetting, AuditLog, LoginHistory, Permission, Role, User, UserSession
+from app.models import ApiKey, AppSetting, AuditLog, LoginHistory, Permission, Role, User, UserSession
 
 log = logging.getLogger("citradar.security")
 _hasher = PasswordHasher()  # Argon2id
 SESSION_COOKIE = "citradar_session"
 CSRF_HEADER = "x-csrf-token"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+KEY_PREFIX = "crk_"
+# What a key for another tool may do at most. Users, roles, settings, secrets and keys themselves stay out of reach.
+KEY_PERMISSIONS = ("intel.read", "intel.export", "assets.read", "assets.manage", "reports.read", "reports.generate",
+                   "correlation.run", "sources.read", "system.read")  # fmt: skip
 
 PERMISSIONS: dict[str, str] = {
     "intel.read": "View dashboards and intelligence records",
@@ -164,7 +168,7 @@ def audit(
             action=action,
             target=str(target)[:300],
             outcome=outcome,
-            detail=detail,
+            detail=detail | ({"api_key": key} if (key := getattr(request.state, "api_key", None) if request else None) else {}),
             ip=client_ip(request) if request else None,
         )
     )
@@ -186,7 +190,7 @@ def rate_limit(key: str, limit: int, window: int) -> None:
 
 
 # ----------------------------------------------------------------------- sessions
-def _token_hash(token: str) -> str:
+def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -196,7 +200,7 @@ def create_session(db: Session, user: User, request: Request, response: Response
     lifetime = timedelta(days=s.remember_days) if remember else timedelta(hours=s.session_hours)
     row = UserSession(
         user_id=user.id,
-        token_hash=_token_hash(token),
+        token_hash=token_hash(token),
         csrf_token=secrets.token_urlsafe(24),
         persistent=remember,
         ip=client_ip(request),
@@ -231,7 +235,7 @@ def revoke_sessions(db: Session, user_id: int, keep: int | None = None) -> None:
 @dataclass
 class Principal:
     user: User
-    session: UserSession
+    session: UserSession | None  # None for an API key
     permissions: frozenset[str]
 
     def can(self, permission: str) -> bool:
@@ -243,7 +247,7 @@ def principal_any(request: Request, db: Session = Depends(get_db)) -> Principal:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise HTTPException(401, "Not authenticated")
-    row = db.scalar(select(UserSession).where(UserSession.token_hash == _token_hash(token)))
+    row = db.scalar(select(UserSession).where(UserSession.token_hash == token_hash(token)))
     t = now()
     idle = timedelta(minutes=get_settings().session_idle_minutes)
     if (
@@ -279,11 +283,40 @@ def current(p: Principal = Depends(principal_any), db: Session = Depends(get_db)
     return p
 
 
+def _api_key(request: Request) -> str | None:
+    value = request.headers.get("x-api-key") or request.headers.get("authorization", "").removeprefix("Bearer ")
+    return value.strip() if value.strip().startswith(KEY_PREFIX) else None
+
+
+def _key_principal(request: Request, db: Session, token: str) -> Principal:
+    """A key works as the user who made it, limited to its own permissions. Losing the role or the account ends the key."""
+    k = db.scalar(select(ApiKey).where(ApiKey.key_hash == token_hash(token)))
+    t = now()
+    user = db.get(User, k.created_by) if k else None
+    if k is None or user is None or k.revoked_at or (k.expires_at and k.expires_at <= t) or not user.is_active:
+        rate_limit(f"bad-key:{client_ip(request)}", 30, 60)
+        raise HTTPException(401, "The API key is invalid, expired or revoked")
+    rate_limit(f"key:{k.id}", 120, 60)
+    if k.last_used_at is None or (t - k.last_used_at).total_seconds() > 60:
+        k.last_used_at, k.last_used_ip = t, client_ip(request)
+        db.commit()
+    request.state.api_key = k.name
+    own = {p.code for p in user.role.permissions}
+    return Principal(user, None, frozenset(own & set(k.permissions) & set(KEY_PERMISSIONS)))
+
+
+def caller(request: Request, db: Session = Depends(get_db)) -> Principal:
+    """A signed-in user, or another tool with an API key. Browsers never add the key by themselves, so it needs no CSRF token."""
+    if token := _api_key(request):
+        return _key_principal(request, db, token)
+    return current(principal_any(request, db), db)
+
+
 def require(permission: str) -> Callable[..., Principal]:
     if permission not in PERMISSIONS:
         raise ValueError(permission)
 
-    def dependency(request: Request, p: Principal = Depends(current), db: Session = Depends(get_db)) -> Principal:
+    def dependency(request: Request, p: Principal = Depends(caller), db: Session = Depends(get_db)) -> Principal:
         if not p.can(permission):
             audit(db, "access.denied", user=p.user, request=request, target=request.url.path,
                   outcome="denied", permission=permission)  # fmt: skip

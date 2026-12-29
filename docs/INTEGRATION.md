@@ -138,5 +138,16 @@ The `schema` field is `cit-radar-report/1.0`.
 
 ## API
 
-`/api/docs` lists every endpoint. The API uses the session cookie: sign in with `POST /api/v1/auth/login` and send the
+`/api/docs` lists every endpoint. Other tools use an API key from **Integration → API Keys**. The key is shown once; the database keeps a hash.
+
+```bash
+curl -H "X-API-Key: crk_..." "https://radar.example.com/api/v1/intel/iocs?size=50"
+curl -H "Authorization: Bearer crk_..." "https://radar.example.com/api/v1/asset-alerts?status=open"
+```
+
+- A key has the permissions chosen for it, and never more than its creator has now. Users, settings, secrets and keys are out of reach.
+- Limit: 120 requests a minute per key. The answer is 429 above that, 401 for a wrong, expired or revoked key, 403 without the permission.
+- Changes made with a key appear in the audit log with the name of the key. Deactivating its creator stops the key.
+
+Browsers use the session cookie: sign in with `POST /api/v1/auth/login` and send the
 returned `csrf_token` in `X-CSRF-Token` with every change.

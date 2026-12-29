@@ -12,6 +12,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db import now
+from app.intel import score
 from app.intel.assets import _objects
 from app.intel.explain import _VECTOR, cwe_catalog, cwe_name, vector_parts
 from app.intel.versions import compare, end_of_range
@@ -207,6 +209,41 @@ class Writer:
             blocks += [["h2", t("Limits of the Comparison", "Keterbatasan Perbandingan")], ["ul", notes]]
         self.chapter(t("Asset Inventory and Exposure", "Inventaris & Paparan Aset"), blocks)
 
+    def risk(self) -> int | None:
+        """The score with its trend, and how the alerts are handled."""
+        t, c = self.t, self.case
+        s = score.scores(self.db, [c.customer.id]).get(c.customer.id)
+        if s is None:
+            return None
+        past, work = score.history(self.db, c.customer.id, 180), score.workload(self.db, c.customer.id)
+        if not past or past[-1][0] != now().date():
+            past.append((now().date(), s["score"]))
+        past[-1] = (past[-1][0], s["score"])
+        step = max(1, len(past) // 12)
+        shown = [x for i, x in enumerate(reversed(past)) if i % step == 0][::-1]
+        text = t(f"The risk score is **{s['score']} of 100** ({tr(s['level'], self.lang)}).", f"Skor risiko saat ini **{s['score']} dari 100** ({tr(s['level'], self.lang)}).")
+        if len(past) > 1:
+            first, diff = past[0], s["score"] - past[0][1]
+            text += t(f" On {day(first[0], self.lang)} it was {first[1]}, so the risk went {'up' if diff > 0 else 'down'} by {abs(diff)}.", f" Pada {day(first[0], self.lang)} skornya {first[1]}, jadi risikonya {'naik' if diff > 0 else 'turun'} {abs(diff)} poin.") if diff else t(f" It has not changed since {day(first[0], self.lang)}.", f" Skornya belum berubah sejak {day(first[0], self.lang)}.")
+        else:
+            text += t(" Daily values are recorded from now on, so the trend appears in later reports.", " Nilai harian mulai dicatat sekarang, jadi trennya terlihat di laporan berikutnya.")
+        named = [[f"{e.ref} {e.asset.name}", s["assets"].get(e.asset.id, 0)] for e in c.exposures]
+        blocks: list[list[Any]] = [["p", text]]
+        if len(named) > 1:
+            blocks.append(["bars", sorted(named, key=lambda x: -x[1])[:12], t("Risk score per asset (0 to 100)", "Skor risiko per aset (0 sampai 100)")])
+        if len(shown) > 1:
+            blocks.append(["table", [t("Date", "Tanggal"), t("Score", "Skor"), t("Level", "Tingkat")], [[day(d, self.lang), str(v), tr(score.level(v), self.lang, cap=True)] for d, v in shown], [70, 44, 60]])
+        blocks.append(["table", [t("Handling", "Penanganan"), t("Value", "Nilai")], [
+            [t("Active alerts", "Alert aktif"), self.n(work["active"])], [t("Past the deadline", "Melewati tenggat"), self.n(work["overdue"])], [t("With a person in charge", "Sudah punya penanggung jawab"), self.n(work["assigned"])],
+            [t("Resolved in the last 90 days", "Selesai dalam 90 hari terakhir"), self.n(work["resolved_90d"])],
+            [t("Median days to resolve", "Median hari penyelesaian"), num(work["median_days"], self.lang) if work["median_days"] is not None else "—"]], [110, 64]])  # fmt: skip
+        blocks.append(["note", t("This is a CIT RADAR score. Every vulnerability counts once by its strongest fact: under active attack, public exploit, then severity. The riskiest asset weighs 70 percent and the average 30 percent. Accepted risks stay in the score.",
+                                 "Ini skor CIT RADAR. Setiap kerentanan dihitung sekali menurut fakta terkuatnya: sedang dieksploitasi, punya exploit publik, lalu tingkat keparahan. Aset paling berisiko berbobot 70 persen dan rata-ratanya 30 persen. Risiko yang diterima tetap dihitung.")])  # fmt: skip
+        self.chapter(t("Risk Score and Trend", "Skor Risiko & Tren"), blocks)
+        if work["overdue"]:
+            self.actions.append(("high", t(f"Handle the {self.n(work['overdue'])} alerts that passed their deadline first.", f"Dahulukan {self.n(work['overdue'])} alert yang sudah melewati tenggat.")))
+        return s["score"]
+
     def updates(self) -> None:
         t, hit = self.t, [e for e in self.case.exposures if e.cves]
         if hit:
@@ -368,6 +405,7 @@ class Writer:
         kev, exploit = sum(a.is_kev for a in use), sum(bool(a.detail.get("exploit")) for a in use)
         crit, high = sum(a.severity == "critical" for a in use), sum(a.severity == "high" for a in use)
         self.inventory()
+        risk = self.risk()
         self.updates()
         self.exploited()
         self.per_asset()
@@ -409,7 +447,7 @@ class Writer:
         fourth = t(f"{len(c.claims)} reports name the customer as a victim. They need verification.", f"{len(c.claims)} laporan menyebut customer ini sebagai korban dan perlu diverifikasi.") if c.claims else ""
         scanned = [e.asset.scanned_at for e in c.exposures if e.asset.scanned_at]
         check = sum(len(e.check) for e in c.exposures)
-        table = [[t("CIT RADAR rating", "Penilaian CIT RADAR"), f"{tr(rating, self.lang, cap=True)}: {reason}"], [t("Assets affected", "Aset terdampak"), t(f"{len(hit)} of {size}", f"{len(hit)} dari {size}")],
+        table = [[t("CIT RADAR rating", "Penilaian CIT RADAR"), f"{tr(rating, self.lang, cap=True)}: {reason}"], *([[t("Risk score", "Skor risiko"), t(f"{risk} of 100", f"{risk} dari 100")]] if risk is not None else []), [t("Assets affected", "Aset terdampak"), t(f"{len(hit)} of {size}", f"{len(hit)} dari {size}")],
                  [t("Affecting CVEs", "CVE yang berdampak"), t(f"{self.n(len(use))} ({self.n(crit)} critical, {self.n(high)} high)", f"{self.n(len(use))} ({self.n(crit)} kritis, {self.n(high)} tinggi)")], [t("Under active attack (CISA KEV)", "Sedang dieksploitasi (CISA KEV)"), self.n(kev)],
                  [t("Public exploit", "Exploit publik"), self.n(exploit)], [t("Attackable over the network without an account", "Bisa diserang lewat jaringan tanpa login"), self.n(len(remote))],
                  [t("Linked actors and campaigns", "Aktor dan campaign terkait"), self.n(seen["actors"] + seen["campaigns"])], [t("Reports that name the customer", "Laporan yang menyebut customer"), self.n(len(c.claims))], [t("Needs a check", "Perlu dicek"), self.n(check)],
@@ -417,7 +455,7 @@ class Writer:
         refs = {r["url"]: {"url": r["url"], "title": r.get("title") or ""} for o in self._referenced(findings) for r in ((x if isinstance(x, dict) else {"url": x}) for x in getattr(o, "references", None) or []) if str(r.get("url", "")).startswith("http")}
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
         return {"name": name, "kind": CUSTOMER, "aliases": [], "summary": [x for x in (first, second, third, fourth) if x], "assessment": table, "chapters": self.chapters,
-                "figures": {"assets": size, "affected_assets": len(hit), "cves": len(use), "critical": crit, "kev": kev, "actors": seen["actors"], "campaigns": seen["campaigns"], "claims": len(c.claims), "check": check},
+                "figures": ({"score": risk} if risk is not None else {}) | {"assets": size, "affected_assets": len(hit), "cves": len(use), "critical": crit, "kev": kev, "actors": seen["actors"], "campaigns": seen["campaigns"], "claims": len(c.claims), "check": check},
                 "kpis": [[self.n(size), t("Assets", "Aset")], [self.n(len(hit)), t("Affected", "Terdampak")], [self.n(len(use)), "CVE"], [self.n(crit), t("Critical", "Kritis")], [self.n(kev), "CISA KEV"]],
                 "actions": [{"priority": a, "text": b} for a, b in sorted(dict.fromkeys(self.actions), key=lambda x: order[x[0]])], "references": list(refs.values())[:40]}  # fmt: skip
 

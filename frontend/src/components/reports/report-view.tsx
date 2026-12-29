@@ -5,9 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CheckCircle2, Circle, Download, Loader2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { get, url } from "@/lib/api";
+import { api, get, url } from "@/lib/api";
 import { bytes, dateTime, day, human, safeUrl } from "@/lib/format";
-import type { Finding, Investigation, ReportFull } from "@/lib/types";
+import { useAction } from "@/lib/hooks";
+import type { ChannelName, Finding, Investigation, ReportFull } from "@/lib/types";
+import { useMe } from "../shell/me";
 import { buttonClass, DataTable, Empty, ErrorNote, ExtLink, KV, Loading, Panel, Select, SeverityBadge, StatusBadge, TextLink } from "../ui";
 import { DossierView, Rich } from "./dossier";
 import { sectionLabel, useReportMeta } from "./report-form";
@@ -53,6 +55,22 @@ function Case({ data }: { data: Pick<Investigation, "linked" | "timeline"> }) {
   );
 }
 
+/** Send the files to a notification channel. A report about a customer is only offered to channels that may have it. */
+function SendReport({ r }: { r: ReportFull }) {
+  const { can } = useMe();
+  const { busy, run } = useAction("report");
+  const manage = can("reports.manage");
+  const { data } = useQuery({ queryKey: ["channels", "names"], queryFn: () => get<ChannelName[]>("/channels/names"), enabled: manage });
+  const customer = r.config?.customer_id;
+  const usable = (data ?? []).filter((c) => r.category !== "customer" || !c.customer_id || c.customer_id === customer);
+  if (!manage || !usable.length) return null;
+  return (
+    <Select aria-label={t("Send to")} value="" disabled={!!busy} onChange={(e) => { const c = usable.find((x) => String(x.id) === e.target.value); if (c && confirm(t("Send this report to {0}?", c.name))) void run("send", () => api("POST", `/reports/${r.id}/send`, { channel_id: c.id }), t("The report is being sent")); }}>
+      <option value="">{tx("Send to")}</option>{usable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </Select>
+  );
+}
+
 export function ReportView({ id }: { id: string }) {
   const [section, setSection] = useState("");
   const { data: r, error, refetch } = useQuery({ queryKey: ["report", Number(id)], queryFn: () => get<ReportFull>(`/reports/${id}`), refetchInterval: (q) => (q.state.data && ["completed", "failed"].includes(q.state.data.status) ? false : 2000) });
@@ -66,7 +84,7 @@ export function ReportView({ id }: { id: string }) {
       <Link href="/reports/history" className="mb-2 inline-flex items-center gap-1 text-[13px] text-soft hover:text-cyan"><ArrowLeft className="size-4" aria-hidden />{tx("Report History")}</Link>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold break-words">{r.title}</h1><p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-soft">{ts(r.category_label)}<StatusBadge value={r.status} />{r.status === "completed" && <><StatusBadge value={r.verification_status} /><StatusBadge value={r.correlation_status} /></>}</p></div>
-        <div className="flex flex-wrap gap-2">{r.files.map((f) => <a key={f.format} href={url(`/reports/${r.id}/files/${f.format}`)} download className={buttonClass({ variant: f.format === "pdf" ? "primary" : "outline" })}><Download className="size-4" aria-hidden />{f.format.toUpperCase()} ({bytes(f.size)})</a>)}</div>
+        <div className="flex flex-wrap gap-2">{r.files.map((f) => <a key={f.format} href={url(`/reports/${r.id}/files/${f.format}`)} download className={buttonClass({ variant: f.format === "pdf" ? "primary" : "outline" })}><Download className="size-4" aria-hidden />{f.format.toUpperCase()} ({bytes(f.size)})</a>)}{r.status === "completed" && r.files.length > 0 && <SendReport r={r} />}</div>
       </div>
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-3">

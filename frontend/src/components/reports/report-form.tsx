@@ -51,6 +51,17 @@ export function ConfigFields({ value, onChange, meta, compact }: { value: Report
   );
 }
 
+/** The options of a report whose content follows from its subject. */
+export function OutputFields({ value, onChange }: { value: ReportConfig; onChange: (v: ReportConfig) => void }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label={t("Language")}>{(id) => <Select id={id} className="w-full" value={value.language} onChange={(e) => onChange({ ...value, language: e.target.value })}><option value="en">English</option><option value="id">Bahasa Indonesia</option></Select>}</Field>
+      <Field label={t("Detail level")}>{(id) => <Select id={id} className="w-full" value={value.detail} onChange={(e) => onChange({ ...value, detail: e.target.value })}><option value="summary">{tx("Summary")}</option><option value="standard">{tx("Standard")}</option><option value="detailed">{tx("Detailed")}</option></Select>}</Field>
+      <Checks label={t("Output format")} options={["pdf", "docx"]} value={value.formats} onChange={(formats) => onChange({ ...value, formats })} name={(k) => k.toUpperCase()} />
+    </div>
+  );
+}
+
 export interface Preset { category: string; window_days: number; config: Partial<ReportConfig>; title: string }
 const isoDay = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
 

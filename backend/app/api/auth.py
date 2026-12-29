@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import APP_NAME
 from app.db import get_db, now
+from app.intel.score import sla
 from app.models import AppSetting, AuditLog, LoginHistory, Permission, Role, User, UserSession
 from app.notify import CATEGORIES
 from app.security import (
@@ -395,6 +396,8 @@ def get_settings_section(section: str, p: Principal = Depends(require("settings.
         return security_settings(db)
     if section == "retention":
         return _setting(db, "retention", RETENTION_DEFAULTS)
+    if section == "sla":
+        return sla(db)
     raise HTTPException(404, "Unknown settings section")
 
 
@@ -413,8 +416,20 @@ def put_security(body: SecuritySettings, request: Request, p: Principal = Depend
     return _save(db, "security", body, p, request)
 
 
+class SlaSettings(BaseModel):
+    critical: int = Field(ge=1, le=365)
+    high: int = Field(ge=1, le=365)
+    medium: int = Field(ge=1, le=365)
+    low: int = Field(ge=1, le=365)
+
+
+@router.put("/settings/sla", tags=["settings"])
+def put_sla(body: SlaSettings, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+    """Days to handle a new asset alert. Alerts that already have a deadline keep it."""
+    return _save(db, "sla", body, p, request)
+
+
 @router.put("/settings/retention", tags=["settings"])
 def put_retention(body: RetentionSettings, request: Request, p: Principal = Depends(require("settings.manage")),
                   db: Session = Depends(get_db)):  # fmt: skip
     return _save(db, "retention", body, p, request)
-

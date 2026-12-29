@@ -25,10 +25,12 @@
 
 | Page | Settings |
 |---|---|
-| Settings, General | Data retention |
+| Settings, General | Deadlines of asset alerts, data retention |
 | Settings, Security | Password policy, lockout, mandatory MFA for administrators |
 | Settings, AI Settings | AI on or off, default models, temperature, output tokens, context, timeout, instructions, pricing, token limits |
 | Integration, Intelligence Sources | Keys, endpoints, intervals, custom sources |
+| Integration, Notification Channels | Mail server, Telegram and e-mail channels |
+| Integration, API Keys | Keys for other tools |
 | Integration, AI Integration | Providers, models per feature, embedding model, retrieval |
 | Account | Password, MFA, notification preferences |
 

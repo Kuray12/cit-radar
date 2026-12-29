@@ -159,7 +159,7 @@ def test_api_needs_permission_and_queues_the_work(db, sign_in):
     job_match_assets(db, {"asset_id": asset["id"]})
     page = c.get("/asset-alerts", params={"customer": customer["id"], "kind": "vulnerability"}).json()
     assert page["total"] == 1 and page["items"][0]["path"] == "/vulnerabilities/CVE-2026-0001" and c.get("/asset-alerts/summary").json()["open"] == 1
-    assert c.post("/asset-alerts/status", json={"ids": [page["items"][0]["id"]], "status": "resolved"}).json() == {"updated": 1}
+    assert c.post("/asset-alerts/update", json={"ids": [page["items"][0]["id"]], "status": "resolved"}).json() == {"updated": 1}
     assert c.get("/asset-alerts").json()["total"] == 0 and c.get("/asset-alerts", params={"status": "resolved"}).json()["items"][0]["handled_by"] == "analyst"
     assert c.delete(f"/customers/{customer['id']}").status_code == 204 and not db.scalar(select(AssetAlert.id))
 

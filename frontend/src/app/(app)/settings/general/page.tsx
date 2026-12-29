@@ -23,8 +23,20 @@ function Form({ initial }: { initial: Retention }) {
     </form>
   );
 }
+const LEVELS = [["critical", t("Critical or exploited")], ["high", t("High")], ["medium", t("Medium")], ["low", t("Low")]] as const;
+function Deadlines({ initial }: { initial: Record<string, number> }) {
+  const { busy, run } = useAction("settings");
+  const [f, setF] = useState(initial);
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void run("save", () => api("PUT", "/settings/sla", f), t("Deadlines saved")); }}>
+      <div className="grid gap-4 sm:grid-cols-4">{LEVELS.map(([k, label]) => <Field key={k} label={label}>{(id) => <Input id={id} type="number" required min={1} max={365} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: Number(e.target.value) })} />}</Field>)}</div>
+      <Button type="submit" variant="primary" busy={busy === "save"}>{tx("Save")}</Button>
+    </form>
+  );
+}
 function View() {
+  const { data: sla } = useQuery({ queryKey: ["settings", "sla"], queryFn: () => get<Record<string, number>>("/settings/sla") });
   const { data, error } = useQuery({ queryKey: ["settings", "retention"], queryFn: () => get<Retention>("/settings/retention") });
-  return <Panel title={t("Data retention")} className="max-w-3xl"><p className="mb-4 text-[13px] text-soft">{tx("Older data is deleted once a day. CVEs, actors, campaigns, incidents and reports are kept.")}</p>{error ? <ErrorNote error={error} /> : !data ? <Loading /> : <Form initial={data} />}</Panel>;
+  return <div className="space-y-3"><Panel title={t("Deadlines for asset alerts")} className="max-w-3xl"><p className="mb-4 text-[13px] text-soft">{tx("Days to handle a new alert. Alerts that already have a deadline keep it.")}</p>{!sla ? <Loading rows={2} /> : <Deadlines initial={sla} />}</Panel><Panel title={t("Data retention")} className="max-w-3xl"><p className="mb-4 text-[13px] text-soft">{tx("Older data is deleted once a day. CVEs, actors, campaigns, incidents and reports are kept.")}</p>{error ? <ErrorNote error={error} /> : !data ? <Loading /> : <Form initial={data} />}</Panel></div>;
 }
 export default function Page() { return <Gate perm="settings.manage"><PageHeader title={t("General")} description={t("Times are stored in UTC and shown in your browser's time zone.")} /><View /></Gate>; }

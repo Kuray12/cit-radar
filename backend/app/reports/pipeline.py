@@ -657,7 +657,7 @@ def _run(db: Session, report: Report) -> dict[str, Any]:
     stage("final_validation", f"{sum(c['passed'] for c in v['checks'])} of {len(v['checks'])} checks passed")
     if report.schedule_id:
         notify(db, "report_ready", "info", f"Report ready: {report.title}", report.summary[:300],
-               f"/reports/{report.id}", f"report-ready:{report.id}", permission="reports.read")  # fmt: skip
+               f"/reports/{report.id}", f"report-ready:{report.id}", permission="assets.read" if report.category == cust.CUSTOMER else "reports.read")  # fmt: skip
         db.commit()
     return {"report_id": report.id, "findings": len(findings), "status": v["status"]}
 

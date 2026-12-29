@@ -18,7 +18,7 @@ OUT = WEB / "public" / "i18n"
 LITERAL = re.compile(r'\bt[sx]?\(\s*("(?:[^"\\]|\\.)*")')
 # Server texts that the interface shows. Values of enumerations are listed in ENUMS.
 WHOLE = ["intel/explain.py", "intel/relations.py", "intel/correlate.py", "ingest/registry.py"]
-RAISED = ["net.py", "api", "ai", "ingest", "worker", "reports/investigation.py", "main.py"]
+RAISED = ["net.py", "deliver.py", "api", "ai", "ingest", "worker", "reports/investigation.py", "main.py"]
 ENUMS = """Connected|Healthy|Success|Succeeded|Completed|Verified|Validated|Active|Confirmed|High|Passed|Correlated|Running|Syncing|Reported|Single source|Queued
 Medium|Degraded|Partial|Credentials required|Unconfirmed|Unconfirmed claim|Reported claim|Unverified|Timeout|Blocked|Denied|Low|Failed|Failure|Down|Locked|Critical|Info
 Unrated|Not correlated|Never synced|Error|Disabled|Pending|Unknown|Malicious|Suspicious|Benign|Fact|Assessment|Inference|Ransomware|Phishing|Malware|Data breach|DDoS|Ddos|Defacement
@@ -27,7 +27,7 @@ Affects|Threat actor|Group|Critical Alerts|Cyber Attack|IOC|CVE|Manual|Scheduled
 AI analysis|Report generation|Final validation|Collection|Generation|Validation|Assistant|Report|Reports|Generated|Not configured|Analysis|Vulnerabilities|Actors|Campaigns|Sources
 Observed|Live|Online|Offline|Not found|Found|Skipped|Local|External|Alert|Policy|Research|General|Threat intelligence|Law enforcement|Super Admin|Administrator|Security Analyst|Viewer""".replace("\n", "|").split("|")
 # Other server texts, from modules that hold mostly texts that are not shown.
-MORE = ["Customer Exposure Report", "Every affected asset has a CVE record whose version range contains its version", "The alerts changed while the report was made", "{0} threats affect {1} of {2}", "{0} affects {1} of {2}", "{0} is named in a reported attack", "Customer assets at risk", "7 days", "90 days", "in KEV", "Active Groups ({0})", "Malicious Domains ({0})", "Incidents ({0})", "previous {0}", "Weekly", "Daily", "Monthly", "Investigation", "Complete loss", "Limited loss", "No loss", "Claimed by", "Geolocation", "Answering this request", "{0} used", "{0} GB free", "Heartbeat received", "No heartbeat in 90 seconds", "No report generated yet", "{0} of the last {1} reports failed", "Failing: {0}", "{0} of {1} enabled sources synchronized", "Add a provider in AI Integration", "Backend API", "Background Worker", "Scheduler", "Report Generation", "MISP event published by {0}.", "Both catalogs name this entity '{0}'", "Analyzed", "Awaiting analysis", "Undergoing analysis", "Received", "Modified", "Deferred", "Organization as a separate field", "Number of records"]
+MORE = ["Expired", "Revoked", "New", "{0} alerts of {1} passed their deadline", "Cannot send to {0}", "Customer Exposure Report", "Every affected asset has a CVE record whose version range contains its version", "The alerts changed while the report was made", "{0} threats affect {1} of {2}", "{0} affects {1} of {2}", "{0} is named in a reported attack", "Customer assets at risk", "7 days", "90 days", "in KEV", "Active Groups ({0})", "Malicious Domains ({0})", "Incidents ({0})", "previous {0}", "Weekly", "Daily", "Monthly", "Investigation", "Complete loss", "Limited loss", "No loss", "Claimed by", "Geolocation", "Answering this request", "{0} used", "{0} GB free", "Heartbeat received", "No heartbeat in 90 seconds", "No report generated yet", "{0} of the last {1} reports failed", "Failing: {0}", "{0} of {1} enabled sources synchronized", "Add a provider in AI Integration", "Backend API", "Background Worker", "Scheduler", "Report Generation", "MISP event published by {0}.", "Both catalogs name this entity '{0}'", "Analyzed", "Awaiting analysis", "Undergoing analysis", "Received", "Modified", "Deferred", "Organization as a separate field", "Number of records"]
 
 
 def expand(node: ast.AST) -> list[str]:
@@ -75,10 +75,11 @@ def server_texts() -> set[str]:
                 if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call):
                     nodes += n.exc.args[-1:]
         out |= {template(t) for n in nodes for t in expand(n)}
+    from app.notify import CATEGORIES
     from app.reports import pipeline
     from app.security import PERMISSIONS
 
-    out |= set(PERMISSIONS.values()) | {pipeline.category_label(k) for k in pipeline.CATEGORIES}
+    out |= set(CATEGORIES.values()) | set(PERMISSIONS.values()) | {pipeline.category_label(k) for k in pipeline.CATEGORIES}
     return {t for t in out if is_text(t)}
 
 

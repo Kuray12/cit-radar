@@ -17,12 +17,14 @@ from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.db import now, redis_client, session_scope
+from app.deliver import deliver_report, dispatch, waiting
 from app.ingest.base import ConnectorError
 from app.ingest.registry import close_interrupted, missing_setup, run_sync
 from app.ingest.threats import geolocate
 from app.intel.correlate import alert_epss, alert_new, run_correlation
 from app.logs import setup_logging
 from app.models import AppSetting, IntelligenceSource, Job, Report, ScheduledReport
+from app.notify import notify
 from app.worker.jobs import claim, enqueue, finish, heartbeat, reap_stale, release
 
 log = logging.getLogger("citradar.worker")
@@ -91,7 +93,33 @@ def job_embed(db, _payload: dict) -> dict:
 def job_report(db, payload: dict) -> dict:
     from app.reports.pipeline import run_report
 
-    return run_report(db, payload["report_id"])
+    result = run_report(db, payload["report_id"])
+    report = db.get(Report, payload["report_id"])
+    for channel in report.config.get("channels") or [] if report else []:
+        enqueue(db, "deliver_report", {"report_id": report.id, "channel_id": channel}, dedupe=f"deliver:{report.id}:{channel}", priority=3)
+    db.commit()
+    return result
+
+
+def job_notify(db, _payload: dict) -> dict:
+    return dispatch(db)
+
+
+def job_deliver_report(db, payload: dict) -> dict:
+    return deliver_report(db, payload["report_id"], payload["channel_id"])
+
+
+def job_daily_assets(db, _payload: dict) -> dict:
+    """One score a day even when nothing changes, and a reminder about deadlines that passed."""
+    from app.intel import score
+
+    score.snapshot(db)
+    late = score.customers_overdue(db)
+    for customer, n in late:
+        notify(db, "asset", "high", f"{n} alerts of {customer.name} passed their deadline", "", f"/assets/alerts?customer={customer.id}&due=overdue",
+               f"overdue:{customer.id}:{now():%Y%m%d}", "assets.read", customer.id)  # fmt: skip
+    db.commit()
+    return {"overdue": len(late)}
 
 
 def job_ai_health(db, _payload: dict) -> dict:
@@ -116,7 +144,8 @@ def job_retention(db, _payload: dict) -> dict:
         ("jobs", "finished_at", cfg["logs_days"]), ("login_history", "created_at", cfg["audit_days"]),
         ("audit_logs", "created_at", cfg["audit_days"]), ("ai_usage_logs", "created_at", cfg["ai_logs_days"]),
         ("epss_scores", "score_date", cfg["epss_history_days"]), ("sessions", "expires_at", 1),
-        ("notifications", "created_at", cfg["logs_days"]),
+        ("notifications", "created_at", cfg["logs_days"]), ("notification_channel_logs", "created_at", cfg["logs_days"]),
+        ("customer_scores", "day", 1100),
     ]  # fmt: skip
     out = {}
     for table, col, days in rules:
@@ -129,6 +158,7 @@ def job_retention(db, _payload: dict) -> dict:
 HANDLERS = {
     "sync_source": job_sync_source, "correlate": job_correlate, "embed": job_embed, "report": job_report,
     "ai_health": job_ai_health, "summarize_news": job_summarize_news, "retention": job_retention,
+    "notify": job_notify, "deliver_report": job_deliver_report, "daily_assets": job_daily_assets,
     "match_assets": job_match_assets, "asset_history": job_asset_history,
 }  # fmt: skip
 
@@ -269,6 +299,10 @@ def run_scheduler() -> None:
                     try:
                         result = tick(db)
                         _every(db, "ai_health", 5, "ai_health")
+                        if waiting(db):
+                            enqueue(db, "notify", dedupe="notify", priority=2, max_attempts=1)
+                            db.commit()
+                        _every(db, "daily_assets", 1440, "daily_assets")
                         _every(db, "retention", 1440, "retention")
                         _every(db, "correlate", 180, "correlate")
                         if any(result.values()):

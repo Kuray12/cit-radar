@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { AssetForm } from "@/components/assets/asset-form";
 import { assetIcon, Avatar, RiskBar, Tile } from "@/components/assets/risk";
+import { RiskPanel, ScoreBadge } from "@/components/assets/score";
 import { Gate, useMe } from "@/components/shell/me";
 import { Badge, Button, buttonClass, Dialog, Empty, ErrorNote, Field, Input, Loading, PageHeader, Textarea } from "@/components/ui";
 import { api, get } from "@/lib/api";
@@ -21,7 +22,7 @@ const NOTE: Record<string, string> = {
 };
 const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
 const byRisk = (a: { name: string; alerts: AlertCounts }, b: { name: string; alerts: AlertCounts }) =>
-  b.alerts.kev - a.alerts.kev || b.alerts.critical - a.alerts.critical || b.alerts.affected - a.alerts.affected || a.name.localeCompare(b.name);
+  ((b as Partial<Customer>).risk?.score ?? 0) - ((a as Partial<Customer>).risk?.score ?? 0) || b.alerts.kev - a.alerts.kev || b.alerts.critical - a.alerts.critical || b.alerts.affected - a.alerts.affected || a.name.localeCompare(b.name);
 const matches = (q: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(q.trim().toLowerCase());
 
 function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | null; onClose: () => void; onSaved?: (id: number) => void }) {
@@ -94,7 +95,7 @@ function Overview({ customers, manage }: { customers: Customer[]; manage: boolea
                 <span className="flex items-center gap-3">
                   <Avatar counts={c.alerts} />
                   <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-medium group-hover:text-cyan" title={c.name}>{c.name}</span><span className="block truncate text-xs text-dim">{c.note || (!c.assets && tx("No assets yet"))}</span></span>
-                  <ArrowRight className="size-4 shrink-0 text-dim transition-colors group-hover:text-cyan" aria-hidden />
+                  {c.risk ? <ScoreBadge risk={c.risk} /> : <ArrowRight className="size-4 shrink-0 text-dim transition-colors group-hover:text-cyan" aria-hidden />}
                 </span>
                 <RiskBar counts={c.alerts} />
                 <span className="mt-auto flex flex-wrap gap-1.5">
@@ -179,6 +180,7 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
           <Tile label={t("Exploited (KEV)")} value={customer.alerts.kev} icon={Flame} tone="text-critical" href={`${alerts}&kev=1`} />
           <Tile label={t("Needs check")} value={customer.alerts.check} icon={SearchCheck} tone="text-medium" href={`${alerts}&state=check`} />
         </div>}
+        {data.length > 0 && <RiskPanel customer={customer} />}
         {!data.length ? <Start customer title={t("No assets yet")} action={add} /> : <>
           {data.length > 6 && <Filter value={q} onChange={setQ} label={t("Search an asset")} />}
           <ul className={GRID}>

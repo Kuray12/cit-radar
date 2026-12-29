@@ -726,6 +726,7 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(default="")
     link: Mapped[str] = mapped_column(default="")
     permission: Mapped[str] = mapped_column(String(64), default="intel.read")
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
     dedupe_key: Mapped[str] = mapped_column(String(200), unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
@@ -780,6 +781,9 @@ class AssetAlert(Base):
     detail: Mapped[dict[str, Any]] = jdict()  # why, product, range, fixed versions, CVEs that connect the record
     status: Mapped[str] = mapped_column(String(16), default="open", server_default="open")  # open | acknowledged | resolved
     auto_closed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    resolution: Mapped[str] = mapped_column(String(16), default="", server_default="")  # fixed | mitigated | accepted | not_applicable
+    assigned_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    due_at: Mapped[datetime | None] = mapped_column(index=True)
     handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     handled_at: Mapped[datetime | None]
     observed_at: Mapped[datetime]
@@ -806,3 +810,85 @@ INTEL_MODELS: dict[str, type] = {
 }
 
 __all__ = ["Base", "INTEL_MODELS", "Boolean", "Integer"]
+
+
+class AssetAlertEvent(Base):
+    """The history of an alert: changes, notes and proof of a fix."""
+
+    __tablename__ = "asset_alert_events"
+    id: Mapped[int] = pk()
+    alert_id: Mapped[int] = mapped_column(ForeignKey("asset_alerts.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # change | note | file
+    body: Mapped[str] = mapped_column(default="")
+    detail: Mapped[dict[str, Any]] = jdict()
+    username: Mapped[str] = mapped_column(String(80), default="system")
+    filename: Mapped[str | None]
+    mime: Mapped[str | None] = mapped_column(String(80))
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = created()
+
+
+class CustomerScore(Base):
+    __tablename__ = "customer_scores"
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    score: Mapped[int]
+    assets: Mapped[dict[str, Any]] = jdict()
+
+
+# --------------------------------------------------------------------------- connections to other systems
+class Channel(Base):
+    """Where notifications and reports are sent. With a customer it only gets what concerns that customer."""
+
+    __tablename__ = "notification_channels"
+    id: Mapped[int] = pk()
+    name: Mapped[str]
+    kind: Mapped[str] = mapped_column(String(12))  # email | telegram
+    config: Mapped[dict[str, Any]] = jdict()
+    secret_enc: Mapped[str | None]
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    categories: Mapped[list[str]] = tlist()
+    min_severity: Mapped[str] = mapped_column(String(16), default="high")
+    language: Mapped[str] = mapped_column(String(4), default="id")
+    enabled: Mapped[bool] = mapped_column(default=True)
+    since: Mapped[datetime] = mapped_column(server_default=func.now())  # older notifications are not sent
+    status: Mapped[str] = mapped_column(String(16), default="new")  # new | connected | error
+    last_error: Mapped[str] = mapped_column(default="")
+    failures: Mapped[int] = mapped_column(default=0)
+    retry_at: Mapped[datetime | None]
+    last_sent_at: Mapped[datetime | None]
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created()
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+    channel_id: Mapped[int] = mapped_column(ForeignKey("notification_channels.id", ondelete="CASCADE"), primary_key=True)
+    notification_id: Mapped[int] = mapped_column(ForeignKey("notifications.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ChannelLog(Base):
+    __tablename__ = "notification_channel_logs"
+    id: Mapped[int] = pk()
+    channel_id: Mapped[int] = mapped_column(ForeignKey("notification_channels.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str]
+    items: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = created()
+
+
+class ApiKey(Base):
+    """Access for other tools. Only a hash of the key is stored."""
+
+    __tablename__ = "api_keys"
+    id: Mapped[int] = pk()
+    name: Mapped[str]
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    hint: Mapped[str] = mapped_column(String(8))
+    permissions: Mapped[list[str]] = tlist()
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = created()
+    expires_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+    last_used_at: Mapped[datetime | None]
+    last_used_ip: Mapped[Any | None] = mapped_column(INET)

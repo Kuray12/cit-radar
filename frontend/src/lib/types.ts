@@ -76,6 +76,7 @@ export interface Investigation {
 export type Block = ["h2" | "p" | "note", string] | ["ul" | "chips", string[]] | ["quote", string, string] | ["table", string[], string[][], number[]] | ["bars" | "donut", [string, number][], string] | ["flow", [string, string][], string];
 export interface Dossier { name: string; kind: string; aliases: string[]; assessment: [string, string][]; kpis: [string, string][]; chapters: { title: string; blocks: Block[] }[]; references: { url: string; title: string }[] }
 export interface ReportFull extends Report {
+  config?: { customer_id?: number };
   content: {
     executive_summary: string; findings: Finding[]; recommendations: { priority: Severity; text: string; findings: string[] }[];
     risk: { finding: string; title: string; likelihood: string; basis: string; impact: string; risk: Severity }[];
@@ -113,7 +114,7 @@ export interface Note { id: number; category: string; severity: Severity; title:
 export interface GraphData { nodes: { id: string; type: string; entity_id: number; title: string; path: string; severity: Severity; level: number }[]; edges: { id: number; source: string; target: string; rel_type: string; confidence: string; basis: string; evidence: EvidenceLink[] }[]; truncated: boolean }
 
 export interface AlertCounts { affected: number; check: number; critical: number; high: number; kev: number }
-export interface Customer { id: number; name: string; note: string; assets: number; alerts: AlertCounts }
+export interface Customer { id: number; name: string; note: string; assets: number; alerts: AlertCounts; risk: { score: number; level: Severity; change: number | null; since: string | null } | null }
 export interface AssetProduct { key: string; vendor: string; product: string; cves?: number }
 export interface Asset {
   id: number; customer_id: number; name: string; model: string; version: string; products: AssetProduct[]; auto: boolean; version_note: string;
@@ -122,7 +123,14 @@ export interface Asset {
 export interface AssetAlert {
   id: number; customer_id: number; customer: string; asset_id: number | null; asset: string | null; model: string | null; version: string | null; type: string; title: string; path: string;
   state: "affected" | "check" | "mention" | "claim"; severity: Severity; is_kev: boolean; status: "open" | "acknowledged" | "resolved"; auto_closed: boolean;
+  resolution: string; assigned_to: number | null; assignee: string | null; due_at: string | null; overdue: boolean;
   handled_by: string | null; handled_at: string | null; observed_at: string; created_at: string;
   detail: { why: string; product?: string; range?: string; fixed?: string[]; cvss?: number | null; epss?: number | null; exploit?: boolean; cves?: string[]; relation?: string; text?: string; victim?: string; verification?: string };
 }
-export interface AlertSummary { open: number; active: number; critical: number; kev: number; check: number; assets: number }
+export interface AlertSummary { open: number; active: number; critical: number; kev: number; check: number; assets: number; overdue: number; mine: number }
+export interface AlertEvent { id: number; kind: "change" | "note" | "file"; body: string; detail: { status?: string; resolution?: string; assignee?: string; due_at?: string }; username: string; filename: string | null; created_at: string }
+export interface CustomerRisk {
+  score: number | null; level: Severity | null; claimed: boolean; assets: { id: number; name: string; score: number; level: Severity }[]; history: { day: string; score: number }[];
+  work: { active: number; overdue: number; assigned: number; resolved_90d: number; median_days: number | null };
+}
+export interface ChannelName { id: number; name: string; kind: "email" | "telegram"; customer_id: number | null }

@@ -298,7 +298,7 @@ _FIGURES = {
     "aliases": ("Aliases", "Alias"), "since": ("Active since", "Aktif sejak"), "techniques": ("MITRE techniques", "Teknik MITRE"),
     "malware": ("Malware and tools", "Malware dan tool"), "vulnerabilities": ("Vulnerabilities", "Kerentanan"),
     "campaigns": ("Campaigns", "Campaign"), "iocs": ("Indicators (IOC)", "Indikator (IOC)"), "claims": ("Leak-site claims", "Klaim leak site"),
-    "assets": ("Assets", "Aset"), "affected_assets": ("Affected assets", "Aset terdampak"), "cves": ("Affecting CVEs", "CVE yang berdampak"), "critical": ("Critical CVEs", "CVE kritis"),
+    "score": ("Risk score", "Skor risiko"), "assets": ("Assets", "Aset"), "affected_assets": ("Affected assets", "Aset terdampak"), "cves": ("Affecting CVEs", "CVE yang berdampak"), "critical": ("Critical CVEs", "CVE kritis"),
     "kev": ("Under active attack", "Sedang dieksploitasi"), "actors": ("Linked actors", "Aktor terkait"), "check": ("Needs a check", "Perlu dicek"),
 }  # fmt: skip
 

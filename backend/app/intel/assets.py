@@ -19,6 +19,7 @@ from app.db import now
 from app.ingest.base import ConnectorError, Context
 from app.ingest.registry import missing_setup
 from app.ingest.vulns import _save_nvd, apply_flags, normalize_nvd
+from app.intel import score
 from app.intel.serialize import title_of
 from app.intel.versions import Verdict, comparable, evaluate
 from app.models import INTEL_MODELS, AppSetting, Asset, AssetAlert, Customer, IntelligenceSource
@@ -455,7 +456,8 @@ def _save(db: Session, found: list[Finding], assets: list[Asset], customers: lis
             index_elements=["customer_id", "asset_id", "item_type", "item_id"],
             set_={c: stmt.excluded[c] for c in ("title", "state", "severity", "is_kev", "detail", "observed_at")}
             | {"status": case((again, "open"), else_=AssetAlert.status), "auto_closed": False,
-               "created_at": case((again, now()), else_=AssetAlert.created_at)},
+               "created_at": case((again, now()), else_=AssetAlert.created_at), "due_at": case((again, None), else_=AssetAlert.due_at),
+               "resolution": case((again, ""), else_=AssetAlert.resolution)},
         ).returning(AssetAlert.id, AssetAlert.created_at)  # fmt: skip
         ids = db.execute(stmt).all()
         db.execute(text("INSERT INTO _keep SELECT unnest(CAST(:ids AS bigint[]))"), {"ids": [r.id for r in ids]})
@@ -466,6 +468,12 @@ def _save(db: Session, found: list[Finding], assets: list[Asset], customers: lis
                     f"WHERE {scope} AND status <> 'resolved' AND id NOT IN (SELECT id FROM _keep)"),
                {"assets": [a.id for a in assets], "customers": [c.id for c in customers], "whole": whole})  # fmt: skip
     return fresh
+
+
+def _facts(a: AssetAlert) -> str:
+    d = a.detail
+    return ", ".join(x for x in (d.get("product") or ", ".join(d.get("cves", [])[:5]), f"CVSS {d['cvss']}" if d.get("cvss") else "", "CISA KEV" if a.is_kev else "",
+                                 f"fixed: {' / '.join(d['fixed'][:3])}" if d.get("fixed") else "") if x)  # fmt: skip
 
 
 def _tell(db: Session, ids: list[int], first: set[int]) -> int:
@@ -484,16 +492,17 @@ def _tell(db: Session, ids: list[int], first: set[int]) -> int:
         if asset_id is None:
             for r in hits[:5]:
                 a = r.AssetAlert
-                n += notify(db, "asset", "critical", f"{name} is named in a reported attack", a.title, link, f"asset:{a.id}:{a.created_at:%Y%m%d%H%M%S}", "assets.read")
+                n += notify(db, "asset", "critical", f"{name} is named in a reported attack", a.title, link, f"asset:{a.id}:{a.created_at:%Y%m%d%H%M%S}", "assets.read", customer_id)
         elif len(hits) > (1 if asset_id in first else 3):
-            worst = ", ".join(r.AssetAlert.title for r in sorted(hits, key=lambda r: (-r.AssetAlert.is_kev, -SEVERITY.get(r.AssetAlert.severity, 0)))[:5])
+            order = [r.AssetAlert for r in sorted(hits, key=lambda r: (r.AssetAlert.item_type != "vulnerability", -r.AssetAlert.is_kev, -SEVERITY.get(r.AssetAlert.severity, 0)))]
+            worst = ", ".join([f"{order[0].title} ({_facts(order[0])})", *(a.title for a in order[1:5])])
             n += notify(db, "asset", top if top in SEVERITY else "info", f"{len(hits)} threats affect {asset} of {name}", worst, link,
-                        f"asset:{asset_id}:{max(r.AssetAlert.id for r in hits)}:{now():%Y%m%d%H%M%S}", "assets.read")  # fmt: skip
+                        f"asset:{asset_id}:{max(r.AssetAlert.id for r in hits)}:{now():%Y%m%d%H%M%S}", "assets.read", customer_id)  # fmt: skip
         else:
             for r in hits:
                 a = r.AssetAlert
                 n += notify(db, "asset", a.severity if a.severity in SEVERITY else "info", f"{a.title} affects {asset} of {name}",
-                            a.detail.get("product") or ", ".join(a.detail.get("cves", [])), link, f"asset:{a.id}:{a.created_at:%Y%m%d%H%M%S}", "assets.read")  # fmt: skip
+                            _facts(a), link, f"asset:{a.id}:{a.created_at:%Y%m%d%H%M%S}", "assets.read", customer_id)  # fmt: skip
     return n
 
 
@@ -520,6 +529,8 @@ def match(db: Session, asset_id: int | None = None) -> dict[str, Any]:
     fresh = _save(db, found, assets, customers, asset_id is None)
     for a in assets:
         db.execute(update(Asset).where(Asset.id == a.id).values(scanned_at=now(), version_note=notes.get(a.id, ""), updated_at=a.updated_at))
+    score.set_deadlines(db)
     told = _tell(db, fresh, first)
+    score.snapshot(db, sorted({a.customer_id for a in assets}) if asset_id else None)
     db.commit()
     return {"assets": len(assets), "alerts": len(found), "new": len(fresh), "notifications": told}

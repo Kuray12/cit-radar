@@ -14,12 +14,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db import get_db, now, redis_client
+from app.deliver import allowed
 from app.ingest.base import ConnectorError, slug
 from app.ingest.lookup import plan
 from app.ingest.registry import CUSTOM_KINDS, key_changed, missing_setup, test_connection
 from app.models import (
     AiProvider,
     Asset,
+    Channel,
     Customer,
     IntelligenceSource,
     Job,
@@ -505,24 +507,38 @@ class ScheduleIn(BaseModel):
     window_days: int = Field(7, ge=1, le=366)
     enabled: bool = True
     config: ReportConfig = ReportConfig()
+    customer_id: int | None = None  # for the category "customer"
+    channels: list[int] = Field([], max_length=10)  # where the finished report is sent
 
 
-def _schedule_values(body: ScheduleIn) -> dict[str, Any]:
+def _schedule_values(db: Session, body: ScheduleIn, p: Principal) -> dict[str, Any]:
     try:
         ZoneInfo(body.timezone)
     except (KeyError, ValueError, OSError) as exc:
         raise HTTPException(422, "Unknown time zone") from exc
     if len(body.cron.split()) != 5 or not croniter.is_valid(body.cron):
         raise HTTPException(422, "The schedule is not a valid five-field cron expression")
+    config = body.config.clean()
+    if body.category == cust.CUSTOMER:
+        if not p.can("assets.read") or not body.customer_id or db.get(Customer, body.customer_id) is None:
+            raise HTTPException(422, "Choose the customer")
+        config["customer_id"] = body.customer_id
+    else:
+        _category(body.category)
+    found = {c.id: c for c in db.scalars(select(Channel).where(Channel.id.in_(body.channels)))}
+    if any(i not in found or not allowed(found[i], body.category, config) for i in body.channels):
+        raise HTTPException(422, "A chosen channel does not exist or belongs to another customer")
+    config["channels"] = list(dict.fromkeys(body.channels))
     first = next_run(body.cron, body.timezone)
     if next_run(body.cron, body.timezone, first) - first < timedelta(hours=1):
         raise HTTPException(422, "Scheduled reports may run at most once an hour")
-    return {"name": body.name, "category": _category(body.category), "cron": body.cron, "timezone": body.timezone,
-            "window_days": body.window_days, "enabled": body.enabled, "config": body.config.clean(), "next_run_at": first}  # fmt: skip
+    return {"name": body.name, "category": body.category, "cron": body.cron, "timezone": body.timezone,
+            "window_days": body.window_days, "enabled": body.enabled, "config": config, "next_run_at": first}  # fmt: skip
 
 
 def schedule_out(s: ScheduledReport, last: str | None) -> dict[str, Any]:
-    return {"id": s.id, "name": s.name, "category": s.category, "category_label": CATEGORIES[s.category][0], "cron": s.cron,
+    return {"id": s.id, "name": s.name, "category": s.category, "category_label": category_label(s.category), "customer_id": s.config.get("customer_id"),
+            "channels": s.config.get("channels") or [], "cron": s.cron,
             "timezone": s.timezone, "window_days": s.window_days, "enabled": s.enabled, "config": s.config,
             "next_run_at": s.next_run_at, "last_run_at": s.last_run_at, "last_status": last}  # fmt: skip
 
@@ -530,12 +546,13 @@ def schedule_out(s: ScheduledReport, last: str | None) -> dict[str, Any]:
 @router.get("/scheduled-reports", tags=["reports"])
 def list_schedules(p: Principal = Depends(require("reports.read")), db: Session = Depends(get_db)):
     last = dict(db.execute(select(Report.schedule_id, Report.status).where(Report.schedule_id.is_not(None)).order_by(Report.id)).tuples().all())
-    return [schedule_out(s, last.get(s.id)) for s in db.scalars(select(ScheduledReport).order_by(ScheduledReport.id))]
+    return [schedule_out(s, last.get(s.id)) for s in db.scalars(select(ScheduledReport).order_by(ScheduledReport.id))
+            if s.category != cust.CUSTOMER or p.can("assets.read")]
 
 
 @router.post("/scheduled-reports", tags=["reports"], status_code=201)
 def create_schedule(body: ScheduleIn, request: Request, p: Principal = Depends(require("reports.manage")), db: Session = Depends(get_db)):
-    s = ScheduledReport(**_schedule_values(body), created_by=p.user.id)
+    s = ScheduledReport(**_schedule_values(db, body, p), created_by=p.user.id)
     db.add(s)
     db.flush()
     audit(db, "schedule.create", user=p.user, request=request, target=s.name)
@@ -549,7 +566,7 @@ def update_schedule(schedule_id: int, body: ScheduleIn, request: Request, p: Pri
     s = db.get(ScheduledReport, schedule_id)
     if s is None:
         raise HTTPException(404, "Schedule not found")
-    for k, v in _schedule_values(body).items():
+    for k, v in _schedule_values(db, body, p).items():
         setattr(s, k, v)
     audit(db, "schedule.update", user=p.user, request=request, target=s.name)
     db.commit()

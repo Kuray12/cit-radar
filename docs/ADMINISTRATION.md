@@ -35,6 +35,15 @@ Lost access: `docker compose exec api python -m app.cli reset-password <username
   alerts close by themselves. An alert that a person resolved stays resolved.
 - **Permissions.** `assets.read` and `assets.manage`. Viewers have neither by default.
 
+**Handling.** The clipboard icon of an alert opens its details: status, result, person in charge, deadline, notes and proof (PNG, JPG, PDF, TXT
+or LOG up to 2 MB). Every change is kept in the history. A new alert gets a deadline from its severity: 3 days when critical or exploited,
+7 high, 30 medium, 90 low; change this in **Settings, General**. Alerts that pass their deadline are reported once a day per customer.
+
+**Risk score.** 0 to 100, lower is better. Every open, affecting CVE counts once by the strongest fact: CISA KEV 100 points, public exploit 30,
+critical 10, high 4, medium 1, low 0.25. A linked actor or campaign adds 20. An asset scores `25 * log10(1 + points)`, at most 100; the
+customer scores 70 percent of its riskiest asset plus 30 percent of the average. A report that names the customer as a victim sets at least 58.
+Alerts resolved as *Risk accepted* still count. From 75 is critical, 50 high, 25 medium. One value is kept per day for three years.
+
 **Customer report.** *Generate Report* on the customer page, or the subject type *Customer* in **Generate Report**, makes a PDF or DOCX about
 the active alerts of one customer: exposure and update plan per asset, exploited CVEs, linked actors and campaigns, indicators and
 actions. Resolved alerts are left out. Reading these reports needs `assets.read`. When an AI model is configured it receives the
@@ -44,6 +53,22 @@ products, versions and CVEs, but not the names of the customer and its assets.
 Their alerts come from the real intelligence. `demo-assets --remove` deletes these customers, including anything added to them, and nothing else.
 
 A missing alert is not proof that an asset is safe: a source can be late or leave versions out.
+
+## Notification channels
+
+**Integration → Notification Channels** (permission `settings.manage`) sends notifications and reports out of the platform.
+
+- **Telegram.** Create a bot with @BotFather, send it a message or add it to a group, paste the token and press *Find chats*.
+- **E-mail.** Set up the mail server once, then only enter recipients per channel. The sender is `no-reply@citradar` until you change it.
+  That is not an Internet domain, so most servers refuse or replace it: use an address of your own domain and publish SPF and DKIM for it.
+  Gmail and Microsoft 365 replace or refuse a sender that differs from the account, and need an app password.
+- **Content.** An internal channel gets the chosen categories. A channel of one customer gets only that customer's alerts and reports, without
+  links into the platform.
+- **Sending.** New notifications are collected into one message about once a minute. A failed channel shows the error and is tried again after
+  5 minutes, up to 4 hours. Notifications older than 24 hours are not sent.
+- **Reports.** A schedule can send its report to channels, including a customer report. *Send to* on a finished report does it once.
+
+The bot token and the mail password are encrypted and never shown again.
 
 ## Daily checks
 

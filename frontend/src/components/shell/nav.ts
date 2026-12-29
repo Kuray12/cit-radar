@@ -1,6 +1,6 @@
 import { t } from "@/lib/i18n";
 import {
-  BarChart3, Bell, Biohazard, Bot, Boxes, Bug, CalendarClock, Database, FileClock, FilePlus2, FileText, Fish, Home, KeyRound, LayoutTemplate, Lock, Newspaper, PlugZap, Radar,
+  BarChart3, Bell, BellRing, Biohazard, Bot, Boxes, Bug, CalendarClock, Database, FileClock, FilePlus2, FileText, Fish, Home, KeyRound, LayoutTemplate, Lock, Newspaper, PlugZap, Radar,
   Settings, Share2, ShieldAlert, Siren, SlidersHorizontal, Sword, Target, Users, UsersRound, type LucideIcon,
 } from "lucide-react";
 
@@ -32,6 +32,8 @@ export const NAV: { group: string | null; items: NavItem[] }[] = [
   { group: t("Integration"), items: [
     { href: "/integration/sources", label: t("Intelligence Sources"), icon: Radar, perm: "sources.read" },
     { href: "/integration/ai", label: t("AI Integration"), icon: PlugZap, perm: "ai.settings.read" },
+    { href: "/integration/notifications", label: t("Notification Channels"), icon: BellRing, perm: "settings.manage" },
+    { href: "/integration/api-keys", label: t("API Keys"), icon: KeyRound, perm: "settings.manage" },
   ] },
   { group: t("Settings"), items: [
     { href: "/settings/general", label: t("General"), icon: Settings, perm: "settings.manage" },

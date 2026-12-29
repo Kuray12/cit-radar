@@ -23,12 +23,12 @@ CATEGORIES: dict[str, str] = {
 
 def notify(
     db: Session, category: str, severity: str, title: str, body: str, link: str, dedupe: str,
-    permission: str = "intel.read",
+    permission: str = "intel.read", customer_id: int | None = None,
 ) -> bool:  # fmt: skip
     if category not in CATEGORIES:
         raise ValueError(category)
     stmt = insert(Notification).values(
         category=category, severity=severity, title=title[:300], body=body[:1000], link=link,
-        dedupe_key=dedupe[:200], permission=permission,
+        dedupe_key=dedupe[:200], permission=permission, customer_id=customer_id,
     ).on_conflict_do_nothing(index_elements=["dedupe_key"]).returning(Notification.id)  # fmt: skip
     return db.scalar(stmt) is not None
