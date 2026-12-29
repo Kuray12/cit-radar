@@ -28,7 +28,7 @@ function View() {
       <section className="panel p-3">
         <div className="mb-2 flex flex-wrap gap-2">
           <Input type="search" aria-label={t("Search report titles")} placeholder={t("Search titles")} className="max-w-72" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value, page: 1 })} />
-          <Select aria-label={t("Category")} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, page: 1 })}><option value="">{tx("Any category")}</option>{meta && [...meta.categories, meta.investigation].map((c) => <option key={c.key} value={c.key}>{ts(c.label)}</option>)}</Select>
+          <Select aria-label={t("Category")} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, page: 1 })}><option value="">{tx("Any category")}</option>{meta && [...meta.categories, meta.investigation, meta.customer].map((c) => <option key={c.key} value={c.key}>{ts(c.label)}</option>)}</Select>
           <Select aria-label={t("Status")} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value, page: 1 })}><option value="">{tx("Any status")}</option>{["queued", "running", "completed", "failed"].map((s) => <option key={s} value={s}>{human(s)}</option>)}</Select>
         </div>
         {error ? <ErrorNote error={error} retry={() => void refetch()} /> : !data ? <Loading /> : !data.items.length ? <Empty title={t("No reports found")} /> : (

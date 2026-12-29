@@ -173,3 +173,24 @@ def evaluate(version: str, product_key: str, entry: dict[str, Any]) -> Verdict |
     if any(comparable(re.split(r"\s*[<≤]\s*", s)[-1]) for s in specs):
         found = [v for v in found if v.why != "no_range"]  # a readable range decides; commit hashes next to it do not
     return min(found, key=lambda v: v.why == "no_range", default=None)
+
+
+def end_of_range(version: str, spec: str, product_keys: list[str] | tuple[str, ...] = ()) -> tuple[str, bool] | None:
+    """Where the affected range around a version ends: (version, whether that version is still affected). None when no end is stated."""
+    branches = any(k.startswith("netscaler") for k in product_keys)
+    for part in [spec] if re.match(r"[<>=≥≤]", spec.strip()) else re.split(r"\s*[,;]\s*", spec):
+        text = part.lower().replace("≤", "<=").replace("≥", ">=").strip()
+        if not any(v and v.state == "affected" for v in _spec(version, part, branches)):
+            continue
+        if re.match(r"[<>=]", text):
+            ends = [(v, op != "<") for op, v in _OPS.findall(text) if op in ("<", "<=")]
+            return ends[-1] if ends and comparable(ends[-1][0]) else None
+        if m := _RANGE.match(text):
+            low, high = _strip_name(m[1]), m[3].strip()
+            if _wild(high) or not comparable(high):
+                return None
+            if low not in _OPEN and comparable(low) and (branches or compare(low, high) > 0) and not _starts(high, low):
+                high = f"{low}-{high}"  # branch and build
+            return high, m[2] not in ("<", "before", "prior to")
+        return None  # a list of single versions does not say where the flaw ends
+    return None

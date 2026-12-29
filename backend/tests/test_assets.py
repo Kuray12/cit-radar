@@ -9,7 +9,7 @@ from app.db import now
 from app.ingest.vulns import normalize_nvd
 from app.intel import assets as engine
 from app.intel.relations import RelationBatch
-from app.intel.versions import compare, evaluate
+from app.intel.versions import compare, end_of_range, evaluate
 from app.models import (
     Asset,
     AssetAlert,
@@ -19,8 +19,12 @@ from app.models import (
     Notification,
     RansomwareGroup,
     RansomwareVictim,
+    Report,
     ThreatActor,
+    User,
 )
+from app.reports import customer as cust
+from app.reports import pipeline
 from app.worker.main import job_match_assets
 from tests.test_intel import SRC, cve
 
@@ -201,3 +205,71 @@ def test_demo_customers_leave_nothing_behind(db, world):
     assert any(f"customer={firewall.customer_id}" in x for x in before)
     assert demo.remove(db) == len(demo.CUSTOMERS) and demo.remove(db) == 0
     assert {c.name for c in db.scalars(select(Customer))} == {"PT Contoh Abadi Tbk", "Other Bank"} and len(links()) == 1
+
+
+@pytest.mark.parametrize(("version", "spec", "key", "expected"), [
+    ("7.2.5", "7.2.0 ≤ 7.2.6", "fortios", ("7.2.6", True)), ("8.5.0", ">= 8.0, < 8.5.1", "x", ("8.5.1", False)), ("14.1-8.50", "14.1 < 25.53", "netscaleradc", ("14.1-25.53", False)),
+    ("14.1-8.50", "0 < 14.1-73.64", "netscaleradc", ("14.1-73.64", False)), ("17.9.4", "17.9.4", "x", None), ("2.0", "0 < *", "x", None), ("7.2.7", "7.2.0 ≤ 7.2.6", "fortios", None),
+])  # fmt: skip
+def test_the_update_target_is_the_stated_end_of_the_range(version, spec, key, expected):
+    assert end_of_range(version, spec, [key]) == expected
+
+
+def _customer_report(db, customer, language="id"):
+    r = Report(title="R", category=cust.CUSTOMER, created_by=db.scalar(select(User.id)),
+               config={"customer_id": customer.id, "language": language, "detail": "standard", "formats": ["pdf", "docx", "json"], "check_links": False})  # fmt: skip
+    db.add(r)
+    db.commit()
+    pipeline.run_report(db, r.id)
+    db.refresh(r)
+    assert r.status == "completed", r.error
+    return r
+
+
+def test_customer_report_covers_the_active_alerts(db, world, make_user):
+    make_user("analyst")
+    one, two = world
+    engine.match(db)
+    db.commit()
+    r = _customer_report(db, one)
+    body = r.content["dossiers"][0]
+    text = str(body["chapters"])
+    assert body["figures"]["cves"] == 2 and body["figures"]["kev"] == 1 and body["figures"]["actors"] == 1
+    assert "Evil Panda" in text and "Firewall HO" in text and "Other Bank" not in str(r.content)
+    assert r.content["customer"]["assets"][0]["update"] == {"version": "7.2.6", "still_affected": True, "closes": 2}
+    checks = {c["name"]: c["passed"] for c in r.validation["checks"]}
+    assert checks["calculations"] and checks["correlation"], r.validation
+    assert {f.format for f in r.files} == {"pdf", "docx", "json"} and "Rencana Pembaruan per Aset" in text
+
+    again = _customer_report(db, one)
+    assert again.content["dossiers"] == r.content["dossiers"] and not again.content["customer"]["changes"]["rows"]
+    assert "Update Plan per Asset" in str(_customer_report(db, one, "en").content["dossiers"])
+
+    for a in db.scalars(select(AssetAlert).where(AssetAlert.customer_id == one.id)):
+        a.status = "resolved"
+    db.commit()
+    assert _customer_report(db, one).content["dossiers"][0]["figures"]["cves"] == 0
+    assert _customer_report(db, two).severity  # an asset without any finding still gives a report
+
+
+def test_a_model_never_receives_the_names(db, world, make_user):
+    make_user("analyst")
+    engine.match(db)
+    db.commit()
+    sent = str(cust.for_ai(cust.load(db, world[0].id)))
+    assert "7.2.5" in sent and "Contoh" not in sent and "Firewall HO" not in sent
+
+
+def test_customer_reports_need_the_asset_permission(db, world, make_user, sign_in):
+    engine.match(db)
+    db.commit()
+    c = sign_in("analyst")
+    assert c.post("/reports/customers", json={"customer_id": 999999}).status_code == 404
+    made = c.post("/reports/customers", json={"customer_id": world[0].id, "language": "id"})
+    assert made.status_code == 202, made.text
+    r = _customer_report(db, world[0])
+    assert c.get(f"/reports/{r.id}").status_code == 200 and c.get("/reports").json()["total"] == 2
+    v = sign_in("viewer")
+    assert v.post("/reports/customers", json={"customer_id": world[0].id}).status_code == 403
+    assert v.get(f"/reports/{r.id}").status_code == 404 and v.get(f"/reports/{r.id}/files/pdf").status_code == 404
+    assert v.get("/reports").json()["total"] == 0

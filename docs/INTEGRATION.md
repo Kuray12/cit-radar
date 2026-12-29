@@ -104,7 +104,7 @@ With an external provider, questions and the matching records leave your network
 
 ## Reports about one subject
 
-**Generate Report, By CVE, actor, campaign, IOC** takes up to five subjects. The worker asks every configured connector
+**Generate Report, By CVE, actor, campaign, IOC, customer** takes up to five subjects. The worker asks every configured connector
 that can answer, stores the answers with their source records, and follows recorded relationships two steps out.
 
 | Subject | Asked live |

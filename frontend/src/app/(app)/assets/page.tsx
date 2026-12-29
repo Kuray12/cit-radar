@@ -2,7 +2,7 @@
 
 import { t, tx } from "@/lib/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowRight, Boxes, Building2, Flame, Loader2, Pencil, Plus, Search, SearchCheck, Siren, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Boxes, Building2, FileText, Flame, Loader2, Pencil, Plus, Search, SearchCheck, Siren, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -139,6 +139,7 @@ function AssetCard({ asset: a, manage, onEdit, onDelete }: { asset: Asset; manag
 }
 
 function CustomerView({ customer, manage }: { customer: Customer; manage: boolean }) {
+  const canReport = useMe().can("reports.generate");
   const qc = useQueryClient();
   const router = useRouter();
   const { run } = useAction("assets", "customers", "asset-alerts");
@@ -167,6 +168,7 @@ function CustomerView({ customer, manage }: { customer: Customer; manage: boolea
         <div className="flex flex-wrap gap-2">
           {manage && <><Button size="icon" aria-label={t("Edit customer")} title={t("Edit customer")} onClick={() => setEditing(true)}><Pencil className="size-4" /></Button><Button size="icon" aria-label={t("Delete {0}", customer.name)} title={t("Delete {0}", customer.name)} onClick={remove}><Trash2 className="size-4" /></Button></>}
           <Link href={alerts} className={buttonClass()}><Siren className="size-4" aria-hidden />{tx("Alerts")}</Link>
+          {canReport && !!data?.length && <Link href={`/reports/generate?customer=${customer.id}`} className={buttonClass()}><FileText className="size-4" aria-hidden />{tx("Generate Report")}</Link>}
           {!!data?.length && add}
         </div>
       </div>

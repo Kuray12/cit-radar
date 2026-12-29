@@ -19,6 +19,8 @@ from app.ingest.lookup import plan
 from app.ingest.registry import CUSTOM_KINDS, key_changed, missing_setup, test_connection
 from app.models import (
     AiProvider,
+    Asset,
+    Customer,
     IntelligenceSource,
     Job,
     Report,
@@ -29,6 +31,7 @@ from app.models import (
     User,
 )
 from app.net import FetchError, check_url
+from app.reports import customer as cust
 from app.reports import investigation as inv
 from app.reports.pipeline import ALL_SECTIONS, CATEGORIES, STAGES, category_label
 from app.reports.render import MIME
@@ -266,14 +269,14 @@ def report_meta(p: Principal = Depends(require("reports.read")), db: Session = D
     sources = db.execute(select(IntelligenceSource.key, IntelligenceSource.name)
                          .where(IntelligenceSource.last_success_at.is_not(None)).order_by(IntelligenceSource.name))  # fmt: skip
     return {"categories": [{"key": k, "label": v[0], "label_id": category_label(k, "id"), "sections": v[1]} for k, v in CATEGORIES.items()],
-            "investigation": {"key": inv.INVESTIGATION, "label": inv.LABEL},
+            "investigation": {"key": inv.INVESTIGATION, "label": inv.LABEL}, "customer": {"key": cust.CUSTOMER, "label": cust.LABEL},
             "sections": ALL_SECTIONS, "stages": STAGES, "sources": [{"key": k, "name": n} for k, n in sources]}  # fmt: skip
 
 
 @router.get("/reports", tags=["reports"])
 def list_reports(page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100), q: str = "", category: str = "", status: str = "",
                  p: Principal = Depends(require("reports.read")), db: Session = Depends(get_db)):  # fmt: skip
-    where = []
+    where = [] if p.can("assets.read") else [Report.category != cust.CUSTOMER]
     if q:
         where.append(Report.title.icontains(q, autoescape=True))
     if category:
@@ -367,17 +370,52 @@ def create_investigation(body: InvestigationIn, request: Request, p: Principal =
     return report_out(r, _names(db))
 
 
+class CustomerReportIn(BaseModel):
+    customer_id: int
+    title: str = Field("", max_length=160)
+    formats: list[Literal["pdf", "docx", "json"]] = Field(["pdf"], min_length=1)
+    language: Literal["en", "id"] = "en"
+    detail: Literal["summary", "standard", "detailed"] = "standard"
+    classification: str = Field("TLP:AMBER — CONFIDENTIAL", max_length=60)
+
+
+@router.post("/reports/customers", tags=["reports"], status_code=202)
+def create_customer_report(body: CustomerReportIn, request: Request, p: Principal = Depends(require("reports.generate")),
+                           _a: Principal = Depends(require("assets.read")), db: Session = Depends(get_db)):  # fmt: skip
+    """Queue a report about the active alerts of one customer's assets."""
+    rate_limit(f"report:{p.user.id}", 10, 300)
+    customer = db.get(Customer, body.customer_id)
+    if customer is None:
+        raise HTTPException(404, "Customer not found")
+    if not db.scalar(select(Asset.id).where(Asset.customer_id == customer.id).limit(1)):
+        raise HTTPException(422, "Add an asset to this customer first")
+    title = body.title.strip() or f"{customer.name} — {category_label(cust.CUSTOMER, body.language)}"[:160]
+    r = Report(title=title, category=cust.CUSTOMER, config=body.model_dump(exclude={"title"}), created_by=p.user.id)
+    db.add(r)
+    db.flush()
+    enqueue(db, "report", {"report_id": r.id}, priority=2, max_attempts=1)
+    audit(db, "report.create", user=p.user, request=request, target=r.title, category=r.category)
+    db.commit()
+    return report_out(r, _names(db))
+
+
+def _visible(db: Session, report_id: int, p: Principal) -> Report:
+    """Reports about a customer need the same permission as its assets."""
+    r = db.get(Report, report_id)
+    if r is None or (r.category == cust.CUSTOMER and not p.can("assets.read")):
+        raise HTTPException(404, "Report not found")
+    return r
+
+
 @router.get("/reports/{report_id}", tags=["reports"])
 def get_report(report_id: int, p: Principal = Depends(require("reports.read")), db: Session = Depends(get_db)):
-    r = db.get(Report, report_id)
-    if r is None:
-        raise HTTPException(404, "Report not found")
-    return report_out(r, _names(db), full=True)
+    return report_out(_visible(db, report_id, p), _names(db), full=True)
 
 
 @router.get("/reports/{report_id}/files/{fmt}", tags=["reports"])
 def download(report_id: int, fmt: Literal["pdf", "docx", "json"], request: Request,
              p: Principal = Depends(require("reports.read")), db: Session = Depends(get_db)):  # fmt: skip
+    _visible(db, report_id, p)
     f = db.scalar(select(ReportFile).where(ReportFile.report_id == report_id, ReportFile.format == fmt))
     if f is None:
         raise HTTPException(404, "The report has no file in this format")
@@ -388,9 +426,7 @@ def download(report_id: int, fmt: Literal["pdf", "docx", "json"], request: Reque
 
 @router.delete("/reports/{report_id}", tags=["reports"], status_code=204)
 def delete_report(report_id: int, request: Request, p: Principal = Depends(require("reports.manage")), db: Session = Depends(get_db)):
-    r = db.get(Report, report_id)
-    if r is None:
-        raise HTTPException(404, "Report not found")
+    r = _visible(db, report_id, p)
     if r.status == "running":
         raise HTTPException(409, "The report is still being generated")
     db.delete(r)

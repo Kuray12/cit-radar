@@ -89,6 +89,10 @@ T = {  # English, Indonesian
     "imethod": (
         "Configured connectors were queried live for the subject, and their answers were normalized and stored with the source record. Relationships were then followed two steps out from the subject. Only relationships with a recorded evidence basis are used, and tools shared by many actors are not used as a bridge. Severity describes potential impact. Confidence describes the strength of evidence. The two are assessed separately.",
         "Konektor yang terpasang ditanya langsung tentang subjek, lalu jawabannya dinormalisasi dan disimpan bersama catatan sumbernya. Relasi kemudian ditelusuri dua langkah dari subjek. Hanya relasi dengan dasar bukti tercatat yang dipakai, dan tool yang dipakai banyak aktor tidak dijadikan jembatan. Tingkat keparahan menggambarkan potensi dampak. Keyakinan menggambarkan kekuatan bukti. Keduanya dinilai terpisah."),
+    "customer": ("Customer", "Customer"), "assets": ("Assets", "Aset"),
+    "cmethod": (
+        "The product and version of every registered asset were compared with the affected ranges in the stored CVE records. An asset counts as affected only when such a range contains its version. Actors, campaigns, incidents and news follow from relationships with a recorded evidence basis to those CVEs. Alerts that were resolved are left out. Configuration, compensating controls and network exposure were not checked. Severity and confidence are assessed separately.",
+        "Produk dan versi setiap aset terdaftar dibandingkan dengan rentang terdampak di data CVE tersimpan. Aset dihitung terdampak hanya jika versinya masuk rentang tersebut. Aktor, campaign, insiden, dan berita dikaitkan lewat relasi dengan dasar bukti tercatat ke CVE itu. Alert yang sudah selesai tidak dimasukkan. Konfigurasi, kontrol pengganti, dan paparan jaringan tidak diperiksa. Tingkat keparahan dan keyakinan dinilai terpisah."),
     "correlation": ("Intelligence Correlation", "Korelasi Intelijen"), "risk": ("Risk Assessment", "Penilaian Risiko"),
     "trends": ("Threat Trends", "Tren Ancaman"), "ai": ("AI Analysis", "Analisis AI"),
     "recs": ("Recommendations", "Rekomendasi"), "appendix": ("Technical Appendix", "Lampiran Teknis"),
@@ -266,7 +270,7 @@ def chart_graph(findings: list[dict[str, Any]], lang: str, limit: int = 36) -> b
 # ----------------------------------------------------------------------- block model
 def _case_blocks(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
     """How the subject connects to other records, and what each connector answered."""
-    case, findings, lang, out = content["investigation"], content["findings"], content["meta"]["language"], []
+    case, findings, lang, out = content.get("investigation") or content["customer"], content["findings"], content["meta"]["language"], []
     if case["timeline"]:
         out += [("h1", t["timeline"]), ("table", [t["date"], t["event"], t["finding"]],
                  [[day(e["date"], lang), tr(e["event"], lang), f"{e['title'][:110]} ({e['finding']})"] for e in case["timeline"]], [26, 48, 100])]  # fmt: skip
@@ -294,12 +298,14 @@ _FIGURES = {
     "aliases": ("Aliases", "Alias"), "since": ("Active since", "Aktif sejak"), "techniques": ("MITRE techniques", "Teknik MITRE"),
     "malware": ("Malware and tools", "Malware dan tool"), "vulnerabilities": ("Vulnerabilities", "Kerentanan"),
     "campaigns": ("Campaigns", "Campaign"), "iocs": ("Indicators (IOC)", "Indikator (IOC)"), "claims": ("Leak-site claims", "Klaim leak site"),
+    "assets": ("Assets", "Aset"), "affected_assets": ("Affected assets", "Aset terdampak"), "cves": ("Affecting CVEs", "CVE yang berdampak"), "critical": ("Critical CVEs", "CVE kritis"),
+    "kev": ("Under active attack", "Sedang dieksploitasi"), "actors": ("Linked actors", "Aktor terkait"), "check": ("Needs a check", "Perlu dicek"),
 }  # fmt: skip
 
 
 def _changes(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
     """Figures that differ from the previous report about the same subject."""
-    changes = (content.get("investigation") or {}).get("changes")
+    changes = (content.get("investigation") or content.get("customer") or {}).get("changes")
     if not changes or not changes["rows"]:
         return []
     lang, dossiers = content["meta"]["language"], content["dossiers"]
@@ -312,19 +318,21 @@ def _changes(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
 
 
 def _scope(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
-    meta, case, lang = content["meta"], content.get("investigation"), content["meta"]["language"]
+    meta, case, lang, who = content["meta"], content.get("investigation"), content["meta"]["language"], content.get("customer")
 
     def show(k: str, v: Any) -> str:
         if k == "countries":
             return ", ".join(country(c, lang) for c in v)
         return ", ".join(tr(x, lang) for x in v) if isinstance(v, list) else t.get(f"v_{v}", tr(v, lang))
 
-    rows = [[t["dates" if case else "period"], f"{day(meta['start'], lang)} – {day(meta['end'], lang)}"]]
+    rows = [[t["dates" if case or who else "period"], f"{day(meta['start'], lang)} – {day(meta['end'], lang)}"]]
     if case:
         rows.insert(0, [t["subjects"], ", ".join(f"{s['value']} ({tr(s['type'], lang)})" for s in case["subjects"])])
+    if who:
+        rows[:0] = [[t["customer"], who["name"]], [t["assets"], str(len(who["assets"]))]]
     rows += [[t.get(f"sc_{k}", k.capitalize()), show(k, v)] for k, v in content["scope"].items() if v]
     rows.append([t["source"], ", ".join(content["sources"]) or "—"])
-    return [("h2", t["scope"]), ("p", t["imethod" if case else "method"]), ("table", [t["aspect"], t["detail"]], rows, [40, 134])]
+    return [("h2", t["scope"]), ("p", t["imethod" if case else "cmethod" if who else "method"]), ("table", [t["aspect"], t["detail"]], rows, [40, 134])]
 
 
 def _figure(b: list[Any]) -> tuple:
@@ -338,7 +346,7 @@ def _figure(b: list[Any]) -> tuple:
 def build_blocks(content: dict[str, Any]) -> list[tuple]:
     findings, lang = content["findings"], content["meta"]["language"]
     t = {k: v[int(lang == "id")] for k, v in T.items()}
-    case, dossiers, ai = content.get("investigation"), content.get("dossiers") or [], content["ai"]
+    case, dossiers, ai = content.get("investigation") or content.get("customer"), content.get("dossiers") or [], content["ai"]
     out: list[tuple] = [("h1", t["exec"])] + [("p", x) for x in content["executive_summary"].split("\n\n") if x]
     for d in dossiers:
         if case:

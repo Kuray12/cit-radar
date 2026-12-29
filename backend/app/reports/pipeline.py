@@ -38,6 +38,7 @@ from app.models import (
 )
 from app.net import FetchError, probe
 from app.notify import notify
+from app.reports import customer as cust
 from app.reports import dossier
 from app.reports import investigation as inv
 from app.reports.lang import CATEGORY_ID, num
@@ -72,7 +73,7 @@ MODELS = {"vulnerabilities": ("vulnerability", Vulnerability), "ransomware": ("v
 def category_label(key: str, lang: str = "en") -> str:
     if lang == "id":
         return CATEGORY_ID.get(key, CATEGORY_ID["custom"])
-    return inv.LABEL if key == inv.INVESTIGATION else CATEGORIES.get(key, CATEGORIES["custom"])[0]
+    return {inv.INVESTIGATION: inv.LABEL, cust.CUSTOMER: cust.LABEL}.get(key) or CATEGORIES.get(key, CATEGORIES["custom"])[0]
 
 
 # ----------------------------------------------------------------------- 1. collection
@@ -420,10 +421,10 @@ def _earlier_analysis(db: Session, key: str) -> dict[str, Any] | None:
     return db.scalar(select(ai).where(Report.status == "completed", ai["input_hash"].astext == key).order_by(Report.id).limit(1))
 
 
-def changes_since(db: Session, report_id: int, key: str, figures: list[dict[str, Any]]) -> dict[str, Any] | None:
+def changes_since(db: Session, report_id: int, key: str, figures: list[dict[str, Any]], category: str = inv.INVESTIGATION) -> dict[str, Any] | None:
     """What differs from the previous report about the same subjects, so that new numbers are explained."""
-    case = Report.content["investigation"]
-    prev = db.scalar(select(Report).where(Report.category == inv.INVESTIGATION, Report.status == "completed", Report.id < report_id, case["key"].astext == key)
+    case = Report.content[category]
+    prev = db.scalar(select(Report).where(Report.category == category, Report.status == "completed", Report.id < report_id, case["key"].astext == key)
                      .order_by(Report.id.desc()).limit(1))  # fmt: skip
     if prev is None or not key:
         return None
@@ -472,16 +473,22 @@ def formal(text: str, heading: str) -> str:
 
 def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: str) -> dict[str, Any]:
     if not content["findings"]:
+        content.pop("ai_assets", None)
         return {"used": False, "reason": "no findings"}
     if model_for(db, "report") is None:
+        content.pop("ai_assets", None)
         return {"used": False, "reason": "no AI model is configured"}
+    cited = [f for f in content["findings"] if not f.get("names_customer")]  # the customer's name never reaches a model
     items = [{"ref": f"E{i}", "type": f["type"], "title": f["title"], "source": f["source"], "published_at": f["first_seen"],
               "severity": f["severity"], "confidence": f["confidence"], "claim": f["claim"],
               "facts": f["facts"] | {"description": f["description"][:350],
                                      "related": [f"{r['rel_type']} {r['title']}"[:120] for r in f["relationships"][:4]]}}
-             for i, f in enumerate(content["findings"], 1)]  # fmt: skip
-    refs = {i: f["id"] for i, f in enumerate(content["findings"], 1)}
-    case = content.get("investigation")
+             for i, f in enumerate(cited, 1)]  # fmt: skip
+    refs = {i: f["id"] for i, f in enumerate(cited, 1)}
+    case, assets = content.get("investigation"), content.pop("ai_assets", None)
+    if assets is not None:
+        refs = {i: x["id"] for i, x in enumerate(assets, 1)} | {i + len(assets): v for i, v in refs.items()}
+        items = [{"ref": f"E{i}"} | {k: v for k, v in x.items() if k not in ("id", "ref")} for i, x in enumerate([*assets, *items], 1)]
     if case:
         for item, f in zip(items, content["findings"], strict=True):
             item["facts"]["link_to_subject"] = [f"{p['from']} {p['rel']} {p['to']} ({p['basis']})"[:220] for p in f["link"]["path"]]
@@ -492,7 +499,7 @@ def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: s
                           "claim": "reported", "facts": {"answer": x["detail"], "found": x["status"] == "found"}})  # fmt: skip
     numbers = {k: {a: b for a, b in v.items() if a != "series"} if isinstance(v, dict) else v
                for k, v in content["statistics"].items()}  # fmt: skip
-    if not case:
+    if not case and assets is None:
         refs[len(items) + 1] = "S"
         items.append({"ref": f"E{len(items) + 1}", "type": "statistic", "title": "Period statistics", "source": "CIT RADAR",
                       "published_at": content["meta"]["end"], "severity": "info", "confidence": "high", "claim": "confirmed",
@@ -504,7 +511,12 @@ def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: s
                "its links to actors, malware, campaigns, indicators and vulnerabilities, the impact, the recommended actions, and "
                "gaps or contradictions between sources. Describe a connection only when link_to_subject or related states it. "
                "At most 550 words. Cite evidence for every statement.")  # fmt: skip
-    sections = _SECTIONS[bool(case)][int(lang == "id")]
+    if assets is not None:
+        ask = ("Assess the exposure of one customer from its assets and the vulnerabilities, actors, campaigns and incidents that concern them. Call it the customer; "
+               "its name is withheld. Say which assets are most urgent and why, how the findings relate, the likely impact on operations, the order of the "
+               "updates, and what the evidence leaves open. A linked actor can use a weakness; never state that the customer was attacked. "
+               "At most 550 words. Cite evidence for every statement.")  # fmt: skip
+    sections = _SECTIONS[bool(case) or assets is not None][int(lang == "id")]
     ask += " Use exactly these Markdown headings, in this order, and no others: " + ", ".join(f"## {x}" for x in sections) + "."
     system = SYSTEM.format(language="Bahasa Indonesia" if lang == "id" else "English",
                            assessment="Penilaian" if lang == "id" else "Assessment") + REPORT_STYLE  # fmt: skip
@@ -564,6 +576,12 @@ def final_validation(db: Session, cfg: dict, content: dict[str, Any], start: dat
         loose = [f["id"] for f in findings if f["link"]["hops"] and not all(p["basis"] for p in f["link"]["path"])]
         check("correlation", not loose, "Every linked finding has a relationship with a recorded evidence basis"
               if not loose else f"No evidence basis: {', '.join(loose)}")  # fmt: skip
+    elif cust.CUSTOMER in content:
+        loose = [x["cve"] for a in content[cust.CUSTOMER]["assets"] for x in a["cves"] if not x["cve"].startswith("CVE-")]
+        check("correlation", not loose, "Every affected asset has a CVE record whose version range contains its version")
+        again = cust.load(db, cfg["customer_id"])
+        same = len(again.cves) == content["dossiers"][0]["figures"]["cves"]
+        check("calculations", same, "Statistics match a recount" if same else "The alerts changed while the report was made")
     else:
         _recount(db, cfg, content, start, end, check)
     future = [f["id"] for f in findings if (parse_dt(f["first_seen"]) or now()) > now() + timedelta(minutes=5)]
@@ -591,7 +609,7 @@ def run_report(db: Session, report_id: int) -> dict[str, Any]:
         report = db.get(Report, report_id, populate_existing=True)
         report.status, report.error, report.completed_at = "failed", f"{type(exc).__name__}: {str(exc)[:300]}", now()
         notify(db, "report_failure", "high", f"Report failed: {report.title}", report.error, "/reports/history",
-               f"report-failed:{report.id}", permission="reports.read")  # fmt: skip
+               f"report-failed:{report.id}", permission="assets.read" if report.category == cust.CUSTOMER else "reports.read")  # fmt: skip
         db.commit()
         raise
 
@@ -611,7 +629,7 @@ def _run(db: Session, report: Report) -> dict[str, Any]:
         report.stage = STAGES[i] if i < len(STAGES) else "done"
         db.commit()
 
-    build = _investigation_content if report.category == inv.INVESTIGATION else _period_content
+    build = {inv.INVESTIGATION: _investigation_content, cust.CUSTOMER: _customer_content}.get(report.category, _period_content)
     meta = {"report_id": report.id, "title": report.title, "category": report.category,
             "category_label": category_label(report.category, lang), "language": lang, "generated_at": now().isoformat(),
             "generated_by": user.full_name or user.username if user else "CIT RADAR scheduler",
@@ -683,6 +701,33 @@ def _period_content(db: Session, report: Report, cfg: dict, lang: str, meta: dic
     meta["cover"] = {"headline": report.title, "subtitle": ", ".join(cfg.get("focus") or []), "kpis": [
         [num(stats["vulnerabilities"]["current"], lang), "CVE"], [num(stats["kev_added"], lang), "CISA KEV"], [num(stats["ransomware"]["current"], lang), "Klaim ransomware" if lang == "id" else "Ransomware claims"],
         [num(stats["phishing"]["current"], lang), "Phishing"], [num(stats["incidents"]["current"], lang), "Insiden" if lang == "id" else "Incidents"]]}  # fmt: skip
+    return content, start, end
+
+
+def _customer_content(db: Session, report: Report, cfg: dict, lang: str, meta: dict, stage, user: User | None = None) -> tuple[dict[str, Any], datetime, datetime]:
+    """Report about one customer: the active alerts of its assets, most urgent first."""
+    case, detail = cust.load(db, cfg["customer_id"]), cfg.get("detail", "standard")
+    stage("collection", f"{len(case.exposures)} assets, {sum(len(e.cves) + len(e.others) + len(e.check) for e in case.exposures) + len(case.claims)} active alerts")
+    names = dict(db.execute(select(IntelligenceSource.key, IntelligenceSource.name)).all())
+    stage("normalization", "Installed versions compared with the ranges in the CVE records")
+    rows, dropped = deduplicate(cust.rows(db, case, detail))
+    stage("deduplication", f"{dropped} duplicates merged")
+    findings = [_finding(db, i, *r, names, 6, lang) for i, r in enumerate(rows, 1)]
+    claimed = {(a.item_type, a.item_id) for a in case.claims}
+    for f in findings:
+        f["names_customer"] = (f["type"], f["entity_id"]) in claimed
+    stage("correlation", f"{len(case.cves)} CVEs affect {sum(bool(e.cves) for e in case.exposures)} assets")
+    start, end = inv.bounds(findings)
+    meta |= {"start": start.isoformat(), "end": end.isoformat(), "sections": list(dict.fromkeys(r[0] for r in rows)), "subjects": [case.customer.name]}
+    content = _assemble(db, cfg, lang, meta, findings, stage, ["detail"])
+    body = cust.Writer(db, case, lang, detail).write(findings)
+    content["dossiers"], content["ai_assets"] = [body], cust.for_ai(case)
+    content["customer"] = cust.summary_of(case) | {"timeline": inv.timeline(findings), "changes": changes_since(db, report.id, cust.key_of(case), [body["figures"]], cust.CUSTOMER)}
+    content["executive_summary"] = "\n\n".join(body["summary"])
+    ids = [f["id"] for f in findings if f["type"] == "vulnerability"][:15]
+    content["recommendations"] = [a | {"findings": ids, "basis": "rule"} for a in body["actions"]]
+    products = list(dict.fromkeys(e.product for e in case.exposures if e.product))
+    meta["cover"] = {"headline": case.customer.name, "subtitle": " · ".join(products[:6]), "kpis": body["kpis"]}
     return content, start, end
 
 

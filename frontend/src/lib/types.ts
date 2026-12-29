@@ -80,11 +80,11 @@ export interface ReportFull extends Report {
     executive_summary: string; findings: Finding[]; recommendations: { priority: Severity; text: string; findings: string[] }[];
     risk: { finding: string; title: string; likelihood: string; basis: string; impact: string; risk: Severity }[];
     ai: { used: boolean; model?: string; text?: string; reason?: string }; sources: string[]; meta: { start: string; end: string };
-    investigation?: Investigation; dossiers?: Dossier[];
+    investigation?: Investigation; customer?: Pick<Investigation, "linked" | "timeline">; dossiers?: Dossier[];
   };
   validation: { status: string; checks: { name: string; passed: boolean; detail: string }[] };
 }
-export interface ReportMeta { categories: { key: string; label: string; label_id: string; sections: string[] }[]; investigation: { key: string; label: string }; sections: string[]; stages: string[]; sources: { key: string; name: string }[] }
+export interface ReportMeta { categories: { key: string; label: string; label_id: string; sections: string[] }[]; investigation: { key: string; label: string }; customer: { key: string; label: string }; sections: string[]; stages: string[]; sources: { key: string; name: string }[] }
 
 export interface Source {
   id: number; key: string; name: string; category: string; kind: string; description: string; homepage: string; license_note: string; endpoint: string;

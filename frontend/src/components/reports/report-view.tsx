@@ -43,7 +43,7 @@ function FindingCard({ f }: { f: Finding }) {
   );
 }
 
-function Case({ data }: { data: Investigation }) {
+function Case({ data }: { data: Pick<Investigation, "linked" | "timeline"> }) {
   const linked = Object.entries(data.linked).sort((a, b) => b[1].linked - a[1].linked);
   return (
     <>
@@ -75,8 +75,8 @@ export function ReportView({ id }: { id: string }) {
             <>
               <Panel title={t("Executive summary")} action={<SeverityBadge value={r.severity} />}><p className="text-[13.5px] whitespace-pre-wrap"><Rich text={c.executive_summary} /></p></Panel>
               <Panel title={t("AI analysis")}>{c.ai.used ? <><p className="text-[13.5px] whitespace-pre-wrap">{c.ai.text}</p><p className="mt-2 text-xs text-dim">{tx("Written by {0} from the findings below. References were checked.", c.ai.model)}</p></> : <p className="text-[13px] text-soft">{c.ai.reason}</p>}</Panel>
-              {c.dossiers?.map((d, i) => <DossierView key={i} d={d} prefix={c.dossiers!.length > 1 || !c.investigation} />)}
-              {c.investigation && <Case data={c.investigation} />}
+              {c.dossiers?.map((d, i) => <DossierView key={i} d={d} prefix={c.dossiers!.length > 1 || !(c.investigation || c.customer)} />)}
+              {(c.investigation ?? c.customer) && <Case data={(c.investigation ?? c.customer)!} />}
               <Panel title={t("Findings ({0})", findings.length)} action={<Select aria-label={t("Section")} value={section} onChange={(e) => setSection(e.target.value)}><option value="">{tx("All sections")}</option>{sections.map((s) => <option key={s} value={s}>{sectionLabel(s)}</option>)}</Select>}>
                 {findings.length ? <div className="space-y-2">{findings.map((f) => <FindingCard key={f.id} f={f} />)}</div> : <Empty title={t("No findings matched the report's filters")} />}
               </Panel>
@@ -88,7 +88,7 @@ export function ReportView({ id }: { id: string }) {
         <div className="space-y-3">
           <Panel title={t("Pipeline")}><Stages r={r} /></Panel>
           {r.status === "completed" && <Panel title={t("Final validation")}><ul className="space-y-2 text-[13px]">{r.validation.checks.map((k) => <li key={k.name} className="flex gap-2">{k.passed ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" aria-label={t("Passed")} /> : <XCircle className="mt-0.5 size-4 shrink-0 text-critical" aria-label={t("Failed")} />}<span>{human(k.name)}<span className="block text-xs text-soft">{ts(k.detail)}</span></span></li>)}</ul></Panel>}
-          <Panel title={t("Details")}><KV items={[[c.investigation ? t("Evidence dates") : t("Period"), c.meta ? t("{0} to {1}", day(c.meta.start), day(c.meta.end)) : null], [t("Created"), dateTime(r.created_at)], [t("Completed"), r.completed_at ? dateTime(r.completed_at) : null], [t("Created by"), r.created_by ?? t("Schedule")], [t("Sources"), c.sources?.join(", ")]]} /></Panel>
+          <Panel title={t("Details")}><KV items={[[c.investigation || c.customer ? t("Evidence dates") : t("Period"), c.meta ? t("{0} to {1}", day(c.meta.start), day(c.meta.end)) : null], [t("Created"), dateTime(r.created_at)], [t("Completed"), r.completed_at ? dateTime(r.completed_at) : null], [t("Created by"), r.created_by ?? t("Schedule")], [t("Sources"), c.sources?.join(", ")]]} /></Panel>
         </div>
       </div>
     </>

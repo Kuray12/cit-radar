@@ -35,6 +35,11 @@ Lost access: `docker compose exec api python -m app.cli reset-password <username
   alerts close by themselves. An alert that a person resolved stays resolved.
 - **Permissions.** `assets.read` and `assets.manage`. Viewers have neither by default.
 
+**Customer report.** *Generate Report* on the customer page, or the subject type *Customer* in **Generate Report**, makes a PDF or DOCX about
+the active alerts of one customer: exposure and update plan per asset, exploited CVEs, linked actors and campaigns, indicators and
+actions. Resolved alerts are left out. Reading these reports needs `assets.read`. When an AI model is configured it receives the
+products, versions and CVEs, but not the names of the customer and its assets.
+
 **Presentation data.** `docker compose exec api python -m app.cli demo-assets` adds four fictional customers marked "(Demo)" with 13 assets.
 Their alerts come from the real intelligence. `demo-assets --remove` deletes these customers, including anything added to them, and nothing else.
 

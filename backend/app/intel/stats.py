@@ -310,7 +310,7 @@ def threat_map(db: Session, start: datetime, end: datetime, kinds: set[str] | No
 
 
 def latest_reports(db: Session, limit: int = 3) -> list[dict[str, Any]]:
-    rows = db.scalars(select(Report).where(Report.status == "completed").order_by(Report.completed_at.desc()).limit(limit))
+    rows = db.scalars(select(Report).where(Report.status == "completed", Report.category != "customer").order_by(Report.completed_at.desc()).limit(limit))
     return [{"id": r.id, "title": r.title, "category": r.category, "summary": r.summary[:200], "severity": r.severity,
              "completed_at": plain(r.completed_at), "verification_status": r.verification_status,
              "correlation_status": r.correlation_status} for r in rows]  # fmt: skip

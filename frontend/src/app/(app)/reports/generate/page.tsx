@@ -20,7 +20,7 @@ function View() {
   if (id > 0 && !data) return <Loading />;
   const { category = "custom", window_days = 7, ...config } = tpl?.defaults ?? {};
   const preset: Preset | undefined = tpl && { category, window_days, config: { ...config, sections: tpl.is_system ? [] : tpl.sections } as Partial<ReportConfig>, title: "" };
-  return <Panel title={tpl ? t("From template: {0}", tpl.name) : t("Report configuration")} className="max-w-4xl"><ReportTabs formKey={id} preset={preset} subject={params.get("subject") ?? undefined} /></Panel>;
+  return <Panel title={tpl ? t("From template: {0}", tpl.name) : t("Report configuration")} className="max-w-4xl"><ReportTabs formKey={id} preset={preset} subject={params.get("subject") ?? undefined} customer={params.get("customer") ?? undefined} /></Panel>;
 }
 export default function Page() {
   return <Gate perm="reports.generate"><PageHeader title={t("Generate Report")} description={t("The report is built from collected records in eight steps: collection, normalization, deduplication, correlation, evidence validation, analysis, generation and final validation.")} /><Suspense><View /></Suspense></Gate>;

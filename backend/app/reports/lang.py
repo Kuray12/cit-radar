@@ -173,7 +173,7 @@ CATEGORY_ID = {
     "daily": "Laporan Intelijen Ancaman Harian", "weekly": "Laporan Intelijen Ancaman Mingguan", "monthly": "Laporan Intelijen Ancaman Bulanan",
     "critical_vulnerability": "Laporan Kerentanan Kritis", "kev": "Laporan Pemantauan CISA KEV", "ransomware": "Laporan Ancaman Ransomware", "phishing": "Laporan Intelijen Phishing",
     "cyber_attack": "Laporan Situasi Serangan Siber", "threat_actor": "Laporan Intelijen Threat Actor", "ioc": "Laporan Investigasi IOC", "threat_landscape": "Laporan Lanskap Ancaman",
-    "executive": "Laporan Ancaman Siber untuk Eksekutif", "custom": "Laporan Intelijen Kustom", "investigation": "Laporan Investigasi Ancaman",
+    "executive": "Laporan Ancaman Siber untuk Eksekutif", "custom": "Laporan Intelijen Kustom", "investigation": "Laporan Investigasi Ancaman", "customer": "Laporan Paparan Ancaman Customer",
 }  # fmt: skip
 
 # What each ATT&CK tactic achieves, and the defence that answers it: English, Indonesian, defence English, defence Indonesian.
