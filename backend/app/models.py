@@ -372,6 +372,7 @@ class RansomwareVictim(IntelMixin, Base):
     description: Mapped[str] = mapped_column(default="")
     attack_at: Mapped[datetime | None]
     press: Mapped[list[Any]] = jlist()
+    screenshot: Mapped[str] = mapped_column(default="", server_default="")  # address of the picture at the source
     verification: Mapped[str] = mapped_column(String(16), default="unconfirmed")
     group: Mapped[RansomwareGroup] = relationship(lazy="joined")
 

@@ -10,6 +10,7 @@ import { dec, dateTime, day, defang, human, num, pct, safeUrl } from "@/lib/form
 import type { IntelDetail, Relationship } from "@/lib/types";
 import { EvidenceList } from "../assistant/message";
 import { useToast } from "../providers";
+import { ScreenshotPanel } from "./screenshot";
 import { useMe } from "../shell/me";
 import { Badge, Button, buttonClass, DataTable, Empty, ErrorNote, ExtLink, KV, Loading, Panel, SeverityBadge, StatusBadge, TextLink } from "../ui";
 import { EvidenceItems, Graph } from "./graph";
@@ -126,6 +127,7 @@ export function DetailView({ module, ident }: { module: string; ident: string })
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-3">
           <Overview guide={d.guide} source={d.source_records[0]?.source_name ?? human(d.source_key)} text={str(d.description || d.summary)} />
+          {d.type === "victim" && str(d.screenshot) && <ScreenshotPanel id={d.id} name={d.title} />}
           <Actions guide={d.guide} />
           <Sections guide={d.guide} />
           {d.assessments.map((a) => <Panel key={a.id} title={t("AI assessment")} action={<span className="text-xs text-dim">{a.model}, {dateTime(a.created_at)}</span>}><p className="text-[13.5px] whitespace-pre-wrap">{a.content}</p>{a.validation.unsupported_identifiers.length > 0 && <p className="mt-2 text-xs text-medium">{tx("Not found in the evidence: {0}", a.validation.unsupported_identifiers.join(", "))}</p>}<details className="mt-2 text-[13px] text-soft"><summary className="cursor-pointer">{tx("Evidence ({0})", a.evidence.length)}</summary><EvidenceList items={a.evidence} scope={`a${a.id}`} /></details></Panel>)}

@@ -60,6 +60,14 @@ Details are read for 40 groups per run, the most active first, and again after 7
 requests a minute. Indicators and CVEs become relationships with the basis "the source lists ...". Leak-site addresses
 are not stored. Removing the key returns both sources to the public API.
 
+#### Screenshots of claims
+
+Claims with a screenshot at ransomware.live show it on their page and through the camera button in the ransomware list.
+CIT RADAR keeps only the address. The API requests the picture when somebody opens it and passes it on, so the source does
+not see who is looking and possibly stolen data is not stored here. The browser keeps the picture for a day. The API
+container needs outbound HTTPS to `images.ransomware.live`. The first synchronization after an update adds the addresses to
+claims of this and last month, or of the last 12 months with an API Pro key.
+
 ### Custom sources
 
 **Add source** supports RSS or Atom, STIX/TAXII 2.1, MISP, JSON and CSV feeds. For JSON and CSV, map the fields of the

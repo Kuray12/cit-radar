@@ -171,12 +171,14 @@ def sync_ransomware(ctx: Context) -> None:
     t = now()
     # A new key also loads the months before, once.
     history = pro and not ctx.source.cursor.get("history")
+    pictures = not ctx.source.cursor.get("screenshots")  # claims collected before screenshots were supported get theirs once
     asked: list[tuple[str, dict]] = [(f"{base}/victims/recent" if pro else f"{base}/recentvictims", {})]
-    if ctx.first_sync or history:
+    if ctx.first_sync or history or pictures:
         months = [t.replace(day=1, hour=0, minute=0, second=0, microsecond=0)]
         while len(months) < (HISTORY_MONTHS if pro else 2):
             months.insert(0, (months[0] - timedelta(days=1)).replace(day=1))
-        ctx.coverage_from = months[0]
+        if ctx.first_sync or history:
+            ctx.coverage_from = months[0]
         asked = [(f"{base}/victims/", {"year": m.year, "month": f"{m.month:02d}"}) if pro else (f"{base}/victims/{m.year}/{m.month:02d}", {}) for m in months]
     for url, params in asked:
         rows = rl_rows(ctx.get(url, params=params, headers=headers, timeout=90).json())
@@ -194,6 +196,8 @@ def sync_ransomware(ctx: Context) -> None:
     if history:
         ctx.new_ids.pop("victim", None)  # old claims are not news
         ctx.source.cursor = {**ctx.source.cursor, "history": t.isoformat()}
+    if pictures:
+        ctx.source.cursor = {**ctx.source.cursor, "screenshots": t.isoformat()}
     _count_victims(ctx)
     if pro:
         ctx.commit()
@@ -222,6 +226,15 @@ def _victim_id(r: dict) -> str:
     return (_victim_url(r) or f"{r.get('group')}:{r.get('victim')}:{str(r.get('discovered'))[:10]}")[:300]
 
 
+# Only pictures of ransomware.live itself. The address is requested by the server later, so nothing else may pass.
+SCREENSHOT = re.compile(r"https://images\.ransomware\.live/(?!.*\.\.)[\w./%-]{1,200}\.(?:png|jpe?g|webp)", re.I)
+
+
+def _screenshot(r: dict) -> str:
+    link = r.get("screenshot")
+    return link if isinstance(link, str) and SCREENSHOT.fullmatch(link) else ""
+
+
 def _press(value: Any) -> list[dict]:
     rows = value if isinstance(value, list) else [value] if value else []
     out = []
@@ -243,14 +256,14 @@ def _save_victim(ctx: Context, r: dict, g: RansomwareGroup) -> None:
         "victim", _victim_id(r), {"external_id": _victim_id(r)},
         {"victim": victim, "group_id": g.id, "domain": host_of(r.get("domain") or r.get("website") or ""),
          "country": country_code(r.get("country")), "sector": "" if sector == "Not Found" else sector,
-         "description": desc, "attack_at": parse_dt(r.get("attackdate")), "press": press,
+         "description": desc, "attack_at": parse_dt(r.get("attackdate")), "press": press, "screenshot": _screenshot(r),
          # A leak-site post is only a claim. Press coverage makes it reported, never verified.
          "verification": "reported" if press else "unconfirmed", "confidence": "medium" if press else "low",
          "severity": "high", "observed_at": not_future(found),
          "search_text": f"{victim} {g.name} {r.get('domain') or r.get('website') or ''} {sector} {desc}"[:4000]},
         url=_victim_url(r) or "https://www.ransomware.live/",
         payload={"victim": victim, "group": r.get("group"), "domain": r.get("domain") or r.get("website") or "", "press": press,
-                 "url": _victim_url(r), **{k: r.get(k) for k in ("country", "activity", "discovered", "attackdate")}},
+                 "url": _victim_url(r), "screenshot": _screenshot(r), **{k: r.get(k) for k in ("country", "activity", "discovered", "attackdate")}},
         fill_only=("observed_at",),
     )  # fmt: skip
 

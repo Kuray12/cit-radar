@@ -4,6 +4,7 @@ import { t, tx } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import { dec, ago, dateTime, day, defang, human, num, pct } from "@/lib/format";
 import type { IntelItem } from "@/lib/types";
+import { ScreenshotButton } from "./screenshot";
 import { Badge, SeverityBadge, StatusBadge, TextLink, type Column } from "../ui";
 
 type Item = IntelItem;
@@ -48,7 +49,8 @@ export const MODULES: Record<string, ModuleSpec> = {
   },
   ransomware: {
     key: "ransomware", title: t("Ransomware victims"), sort: "observed_at", empty: t("Enable ransomware.live in Intelligence Sources."), description: t("Claims from leak sites. A claim is an allegation until an independent source confirms it."),
-    columns: [title(t("Victim"), (i) => s(i.description), undefined, "victim"), text("group_name", t("Group")), text("country_name", t("Country")), text("sector", t("Sector")), status("verification", t("Verification")), when("observed_at", t("Published"), "observed_at")],
+    columns: [title(t("Victim"), (i) => s(i.description), undefined, "victim"), text("group_name", t("Group")), text("country_name", t("Country")), text("sector", t("Sector")), status("verification", t("Verification")), when("observed_at", t("Published"), "observed_at"),
+      { key: "shot", head: t("Screenshot"), cell: (i) => (s(i.screenshot) ? <ScreenshotButton id={i.id} name={i.title} /> : <span className="text-dim">—</span>) }],
     filters: [{ key: "country", label: t("Country") }, { key: "sector", label: t("Sector") }, { key: "verification", label: t("Verification") }],
   },
   "ransomware-groups": {

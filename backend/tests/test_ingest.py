@@ -257,6 +257,7 @@ def test_masked_key_is_refused_and_pasted_forms_are_accepted(db, opencti, sign_i
 
 # ----------------------------------------------------------------------- ransomware.live, public API and API Pro
 CLAIM = "https://www.ransomware.live/id/QWNtZUBha2lyYQ=="
+SHOT = "https://images.ransomware.live/victims/0a1b.png"
 
 
 @pytest.fixture
@@ -266,9 +267,9 @@ def ransomware(db, monkeypatch):
     calls, day = [], now().isoformat()
     base_claim = {"victim": "Acme", "group": "akira", "country": "US", "activity": "Healthcare", "discovered": day, "attackdate": day}
     public = {"groups": [{"name": "akira", "description": "Active since 2023.", "tools": [], "ttps": []}],
-              "victims": [base_claim | {"url": CLAIM, "domain": "acme.example", "press": None}],
+              "victims": [base_claim | {"url": CLAIM, "domain": "acme.example", "press": None, "screenshot": SHOT}],
               "recentcyberattacks": [{"victim": "Beta", "title": "Beta attacked", "date": day, "added": day, "url": "https://news.example/beta", "link": "https://www.ransomware.live/id/beta"}]}
-    pro_claim = base_claim | {"id": "QWNtZUBha2lyYQ==", "permalink": CLAIM, "website": "acme.example", "press": "https://news.example/a", "url": "http://" + "a" * 56 + ".onion/x"}
+    pro_claim = base_claim | {"id": "QWNtZUBha2lyYQ==", "permalink": CLAIM, "website": "acme.example", "screenshot": SHOT, "press": "https://news.example/a", "url": "http://" + "a" * 56 + ".onion/x"}
     pro = {"groups/akira": {"group": "akira", "description": "Akira encrypts data.", "locations": [{"fqdn": "b" * 56 + ".onion"}],
                             "tools": [{"Exfiltration": ["Rclone"]}], "vulnerabilities": [{"CVE": "CVE-2026-0001", "CVSS": 9.8}],
                             "ttps": [{"tactic_name": "Impact", "techniques": [{"technique_id": "T1486", "technique_name": "Data Encrypted for Impact"}]}]},
@@ -321,6 +322,35 @@ def test_ransomware_live_moves_to_api_pro_with_a_key(db, ransomware, sign_in):
     c.patch(f"/sources/{groups.id}", json={"api_key": ""})
     db.expire_all()
     assert groups.endpoint == attacks.endpoint.replace("/recentcyberattacks", "") == "https://api.ransomware.live/v2" and attacks.api_key_enc is None
+
+
+def test_screenshots_are_added_once_and_passed_on(db, ransomware, sign_in, monkeypatch):
+    (groups, _attacks), calls = ransomware
+    run_sync(db, groups.id)
+    victim = db.scalars(select(RansomwareVictim)).one()
+    assert victim.screenshot == SHOT
+    # a claim that was collected before screenshots were supported
+    victim.screenshot, groups.cursor = "", {}
+    db.scalars(select(SourceRecord).where(SourceRecord.entity_type == "victim")).one().content_hash = "old"
+    db.commit()
+    before = len(calls)
+    run_sync(db, groups.id)
+    run_sync(db, groups.id)
+    assert sum("/victims/" in u for u, _h, _p in calls[before:]) == 2  # two months, only in the first of both runs
+    db.refresh(victim)
+    assert victim.screenshot == SHOT
+
+    answer = {"body": b"\x89PNG\r\n\x1a\n123"}
+    monkeypatch.setattr("app.api.intel.fetch", lambda url, **kw: httpx.Response(200, content=answer["body"]))
+    c, path = sign_in("viewer"), f"/intel/ransomware/{victim.id}/screenshot"
+    r = c.get(path)
+    assert (r.status_code, r.headers["content-type"], r.content) == (200, "image/png", answer["body"])
+    assert "default-src 'none'" in r.headers["content-security-policy"] and r.headers["x-content-type-options"] == "nosniff"
+    answer["body"] = b"<script>alert(1)</script>"
+    assert c.get(path).status_code == 502
+    victim.screenshot = "http://169.254.169.254/x.png"
+    db.commit()
+    assert c.get(path).status_code == 404
 
 
 def test_pro_key_is_not_sent_to_a_changed_address(db, ransomware, sign_in):

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Text, and_, cast, exists, func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -17,6 +17,7 @@ from app.ai.assistant import assess_entity
 from app.ai.providers import AiError
 from app.api.common import csv_safe
 from app.db import get_db, now
+from app.ingest.threats import SCREENSHOT
 from app.intel import stats
 from app.intel.correlate import SCORE_FORMULA, SCORE_WEIGHTS
 from app.intel.explain import explain
@@ -31,8 +32,10 @@ from app.models import (
     NewsArticle,
     Notification,
     NotificationRead,
+    RansomwareVictim,
     Vulnerability,
 )
+from app.net import FetchError, fetch
 from app.notify import CATEGORIES
 from app.security import Principal, audit, current, rate_limit, require
 from app.worker.jobs import enqueue
@@ -254,6 +257,31 @@ def get_record(module: str, ident: str, p: Principal = Depends(require("intel.re
             .order_by(CorrelationAssessment.id.desc()).limit(3))
     ]  # fmt: skip
     return out
+
+
+PICTURES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}
+
+
+@router.get("/intel/ransomware/{victim_id}/screenshot", tags=["intelligence"])
+def victim_screenshot(victim_id: int, p: Principal = Depends(require("intel.read")), db: Session = Depends(get_db)):
+    """Picture of the leak-site post, passed on from ransomware.live.
+
+    It can show stolen data, so it is not stored here. The server asks for it, so the source does not see who is looking.
+    """
+    victim = db.get(RansomwareVictim, victim_id)
+    if victim is None or not SCREENSHOT.fullmatch(victim.screenshot):
+        raise HTTPException(404, "This claim has no screenshot")
+    rate_limit(f"screenshot:{p.user.id}", 60, 60)
+    address = victim.screenshot
+    db.close()  # no connection is held while the source answers
+    try:
+        body = fetch(address, timeout=20, retries=1, max_bytes=15 * 1048576).content
+    except FetchError as exc:
+        raise HTTPException(502, "ransomware.live did not return the screenshot") from exc
+    kind = next((v for k, v in PICTURES.items() if body.startswith(k)), None)
+    if kind is None:
+        raise HTTPException(502, "ransomware.live did not return the screenshot")
+    return Response(body, media_type=kind, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.post("/intel/news/{news_id}/summarize", tags=["intelligence"], status_code=202)
