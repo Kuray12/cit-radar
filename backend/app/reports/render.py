@@ -104,7 +104,7 @@ T = {  # English, Indonesian
     "sc_detail": ("Detail level", "Tingkat rincian"), "sc_focus": ("Focus", "Fokus"), "v_summary": ("Summary", "Ringkas"), "v_standard": ("Standard", "Standar"), "v_detailed": ("Detailed", "Rinci"),
     "closing": ("This report is classified {c}. Distribution is limited to authorized recipients.", "Laporan ini diklasifikasikan {c}. Distribusi terbatas untuk pihak yang berwenang."),
     "none": ("No record in the selected scope matches this section.", "Tidak ada catatan yang cocok dengan ruang lingkup untuk bagian ini."),
-    "period": ("Period", "Periode"), "generated": ("Generated", "Dibuat"), "by": ("Prepared for", "Dibuat untuk"),
+    "period": ("Period", "Periode"), "generated": ("Generated", "Dibuat"), "by": ("Prepared by", "Dibuat oleh"),
     "verification": ("Verification", "Verifikasi"), "metric": ("Metric", "Metrik"), "current": ("Current", "Periode ini"),
     "previous": ("Previous", "Sebelumnya"), "change": ("Change", "Perubahan"), "finding": ("Finding", "Temuan"),
     "severity": ("Severity", "Keparahan"), "confidence": ("Confidence", "Keyakinan"), "status": ("Validation", "Validasi"),
