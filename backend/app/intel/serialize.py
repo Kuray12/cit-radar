@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.ingest.base import country_name
@@ -77,13 +77,23 @@ def get_entity(db: Session, etype: str, ident: str | int):
     return db.get(model, int(ident)) if str(ident).isdigit() else None
 
 
-def relations_of(db: Session, etype: str, ident: int, limit: int = 200) -> list[dict[str, Any]]:
-    rels = db.scalars(
-        select(IntelRelationship)
-        .where(or_((IntelRelationship.src_type == etype) & (IntelRelationship.src_id == ident),
-                   (IntelRelationship.dst_type == etype) & (IntelRelationship.dst_id == ident)))
-        .order_by(IntelRelationship.last_seen.desc(), IntelRelationship.id.desc()).limit(limit)
-    ).all()  # fmt: skip
+def relations_of(db: Session, etype: str, ident: int, limit: int = 200, per_type: bool = False) -> list[dict[str, Any]]:
+    """Relationships of one record, newest first.
+
+    per_type: the limit counts for each type of linked record and the order depends only on the data. Without it,
+    thousands of leak-site claims push out everything else, and each correlation run changes the order.
+    """
+    R = IntelRelationship
+    here = (R.src_type == etype) & (R.src_id == ident)
+    stmt = select(R).where(or_(here, (R.dst_type == etype) & (R.dst_id == ident)))
+    if per_type:
+        other = case((here, R.dst_type), else_=R.src_type)
+        rank = func.row_number().over(partition_by=other, order_by=R.id.desc()).label("n")
+        ranked = stmt.with_only_columns(R.id, rank).subquery()
+        stmt = select(R).where(R.id.in_(select(ranked.c.id).where(ranked.c.n <= limit))).order_by(R.id.desc())
+    else:
+        stmt = stmt.order_by(R.last_seen.desc(), R.id.desc()).limit(limit)
+    rels = db.scalars(stmt).all()
     wanted: dict[str, set[int]] = {}
     ends = []
     for r in rels:

@@ -144,7 +144,7 @@ def _record(*, request_id: str, user: User | None, model: AiModel, feature: str,
 
 def complete(
     db: Session, feature: str, user: User | None, messages: list[dict], *, tools: list[dict] | None = None,
-    model: AiModel | None = None, max_tokens: int | None = None,
+    model: AiModel | None = None, max_tokens: int | None = None, temperature: float | None = None,
 ) -> tuple[ChatResult, AiModel]:  # fmt: skip
     if feature not in FEATURES:
         raise ValueError(feature)
@@ -160,7 +160,7 @@ def complete(
     try:
         limit = enforce_limits(db, username, model.name, estimate, max_tokens or cfg["max_output_tokens"])
         db.commit()  # do not hold a transaction open while the model is thinking
-        result = chat(model.provider, model.name, messages, tools=tools, temperature=cfg["temperature"],
+        result = chat(model.provider, model.name, messages, tools=tools, temperature=cfg["temperature"] if temperature is None else temperature,
                       max_tokens=limit, context_window=window, timeout=cfg["timeout_seconds"])  # fmt: skip
     except AiError as exc:
         _record(**common, tokens_in=None, tokens_out=None, estimate=(0, 0), status=exc.status,

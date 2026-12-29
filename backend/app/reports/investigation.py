@@ -93,12 +93,52 @@ def _indicator(db: Session, value: str, kind: str) -> Resolved:
     return Resolved(Subject(kind, value), "ioc", seeds, "exact" if seeds else "none")
 
 
-def _name(db: Session, value: str, kind: str) -> Resolved:
+def _identity(db: Session, value: str) -> list[tuple[str, Any]]:
+    """All catalog records of one actor, group or malware family.
+
+    The result is the same for each of its names and for each subject type, so that two reports about it agree.
+    """
+    catalogs = (("actor", ThreatActor), ("ransomware_group", RansomwareGroup), ("malware", Malware))
+    order = [t for t, _m in catalogs]
+    start = next((o for _t, m in catalogs if (o := _named(db, m, value))), None)
     seeds: list[tuple[str, Any]] = []
-    if kind in ("auto", "actor"):
-        seeds = [(t, o) for t, m in (("actor", ThreatActor), ("ransomware_group", RansomwareGroup)) if (o := _named(db, m, value))]
-    if kind == "auto" and (o := _named(db, Malware, value)):
-        seeds.append(("malware", o))
+    # What was typed only chooses the starting record. An alias such as Cozy Bear also belongs to a malware family,
+    # and following it from there would add records that the main name does not lead to.
+    for _ in range(3):
+        if start is None:
+            break
+        found: dict[tuple[str, int], Any] = {}
+        names = [start.name]
+        for name in names:  # grows while records are found
+            for etype, model in catalogs:
+                o = _named(db, model, name)
+                if o and (etype, o.id) not in found:
+                    found[etype, o.id] = o
+                    names.append(o.name)
+                    names += [r["title"] for r in relations_of(db, etype, o.id, 50, per_type=True) if r["rel_type"] == "same-as"]
+        seeds = [(t, o) for (t, _id), o in sorted(found.items(), key=lambda x: (order.index(x[0][0]), x[0][1]))]
+        if not seeds or seeds[0][1] is start:
+            break
+        start = seeds[0][1]
+    return seeds
+
+
+def unique(items: list[tuple[str, Resolved]]) -> list[tuple[str, Resolved]]:
+    """Two names of the same subject are one subject."""
+    out: dict[Any, tuple[str, Resolved]] = {}
+    for typed, r in items:
+        out.setdefault(identity_key(r) if r.seeds else typed.lower(), (typed, r))
+    return list(out.values())
+
+
+def identity_key(r: Resolved) -> str:
+    return " ".join(sorted(f"{t}:{o.id}" for t, o in r.seeds))
+
+
+def _name(db: Session, value: str, kind: str) -> Resolved:
+    seeds = _identity(db, value) if kind in ("auto", "actor") else []
+    if kind == "actor" and not any(t in _WHO for t, _o in seeds):
+        seeds = []
     match = "exact"
     if kind == "campaign" or (kind == "auto" and not seeds):
         same = or_(func.lower(Campaign.name) == value.lower(), Campaign.external_id == value, literal(value) == any_(Campaign.aliases))
@@ -122,7 +162,7 @@ def _degree(db: Session, etype: str, ident: int) -> int:
 
 
 def _neighbours(db: Session, etype: str, ident: int, limit: int) -> list[dict[str, Any]]:
-    rels = relations_of(db, etype, ident, limit=limit)
+    rels = relations_of(db, etype, ident, limit=limit, per_type=True)
     # Stable sorts: newest first inside each confidence level.
     rels.sort(key=lambda r: r["observed_at"] or "", reverse=True)
     return sorted(rels, key=lambda r: -_RANK.get(r["confidence"], 0))
@@ -143,7 +183,7 @@ def expand(db: Session, resolved: list[Resolved], detail: str) -> tuple[list[tup
                 rows.append(("subject", etype, obj))
     # The same entity in two catalogs is one subject.
     for _section, etype, obj in list(rows):
-        for r in relations_of(db, etype, obj.id, limit=400) if etype in ("actor", "ransomware_group", "malware") else []:
+        for r in relations_of(db, etype, obj.id, limit=50, per_type=True) if etype in ("actor", "ransomware_group", "malware") else []:
             node = (r["type"], r["entity_id"])
             if r["rel_type"] == "same-as" and node not in links and (o := db.get(INTEL_MODELS[node[0]], node[1])):
                 links[node] = {"hops": 0, "subject": links[etype, obj.id]["subject"], "path": []}

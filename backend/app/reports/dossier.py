@@ -51,7 +51,7 @@ ORDER = ["actor", "ransomware_group", "malware", "campaign", "vulnerability", "i
 IOC_LIMIT = {"summary": 25, "standard": 100, "detailed": 250}
 ROWS = {"summary": 8, "standard": 25, "detailed": 80}
 IOC_TYPES = {"ipv4": "IP", "ipv6": "IP", "domain": "DOMAIN", "url": "URL", "md5": "HASH", "sha1": "HASH", "sha256": "HASH", "email": "EMAIL", "filename": "FILE"}
-_SINCE = re.compile(r"since (?:at least |as early as |around |approximately |late |early |mid-?)*(?:[A-Z][a-z]+ )?((?:19|20)\d\d)")
+_SINCE = re.compile(r"(?:since|first (?:observed|seen|identified|discovered|detected|spotted|reported|emerged|appeared)(?: in| around)?) (?:at least |as early as |around |approximately |late |early |mid-?)*(?:[A-Z][a-z]+ (?:of )?)?((?:19|20)\d\d)")
 _MOTIVES = [
     (r"espionage|intelligence (service|gathering|collection)|state-sponsored", "Cyber espionage", "Spionase siber"), (r"ransom|extort", "Financial gain through extortion", "Keuntungan finansial lewat pemerasan"),
     (r"financially[- ]motivated|cyber ?crim|financial gain|fraud", "Financial gain", "Keuntungan finansial"), (r"hacktivis", "Hacktivism", "Hacktivisme"),
@@ -93,8 +93,8 @@ class Profile:
         return " ".join(getattr(o, "description", "") or "" for _t, o in self.seeds)
 
 
-def _load(db: Session, etype: str, ident: int, limit: int = 1500) -> list[tuple[str, Any, dict[str, Any]]]:
-    rels = [r for r in relations_of(db, etype, ident, limit=limit) if r["rel_type"] != "same-as"]
+def _load(db: Session, etype: str, ident: int, limit: int = 5000) -> list[tuple[str, Any, dict[str, Any]]]:
+    rels = [r for r in relations_of(db, etype, ident, limit=limit, per_type=True) if r["rel_type"] != "same-as"]
     wanted: dict[str, set[int]] = {}
     for r in rels:
         wanted.setdefault(r["type"], set()).add(r["entity_id"])
@@ -103,9 +103,11 @@ def _load(db: Session, etype: str, ident: int, limit: int = 1500) -> list[tuple[
 
 
 def gather(db: Session, seeds: list[tuple[str, Any]], lang: str, asked: str = "") -> Profile:
-    seeds = sorted(seeds, key=lambda s: ORDER.index(s[0]))
+    seeds = sorted(seeds, key=lambda s: (ORDER.index(s[0]), s[1].id))
     kind, main = seeds[0]
     title = getattr(main, "name", None) or getattr(main, "cve_id", None) or getattr(main, "value", None) or getattr(main, "victim", None) or main.title
+    if kind in ("actor", "ransomware_group"):  # leak-site catalogs write names in lower case
+        title = next((o.name for _t, o in seeds if _same(o.name) == _same(title) and o.name[:1].isupper()), title)
     p = Profile(title, kind, seeds)
     found: dict[int, tuple[Any, str]] = {}
 
@@ -134,9 +136,9 @@ def gather(db: Session, seeds: list[tuple[str, Any]], lang: str, asked: str = ""
             if users <= 3:
                 take_iocs("malware", o.id, f"malware {o.name}")
     mine = {o.id for t, o in seeds if t == "ioc"}
-    p.iocs = sorted((x for i, x in found.items() if i not in mine), key=lambda x: x[0].last_seen or x[0].observed_at, reverse=True)
+    p.iocs = sorted((x for i, x in found.items() if i not in mine), key=lambda x: (x[0].last_seen or x[0].observed_at, x[0].id), reverse=True)
     known = {_same(p.name)}
-    for n in [asked, *(getattr(o, "name", "") for _t, o in seeds), *p.all("aliases")]:
+    for n in [*(getattr(o, "name", "") for _t, o in seeds), *p.all("aliases"), asked]:
         if n and kind in ("actor", "ransomware_group", "malware", "campaign") and _same(n) not in known and not re.fullmatch(r"[GSC]\d{4}", n):
             known.add(_same(n))
             p.names.append(n)
@@ -738,7 +740,10 @@ class Writer:
                 known = refs.setdefault(r["url"], {"url": r["url"], "title": ""})
                 known["title"] = known["title"] or r.get("title") or ""
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        return {"name": self.p.name, "kind": self.p.kind, "aliases": self.p.names, "summary": [s for s in summary if s], "assessment": table, "kpis": kpis, "chapters": self.chapters,
+        p = self.p
+        figures = {"aliases": len(p.names), "since": p.since, "techniques": len(p.techniques), "malware": len(p.objs("malware")), "vulnerabilities": len(p.objs("vulnerability")),
+                   "campaigns": len(p.objs("campaign")), "iocs": len(p.iocs), "claims": self.claims}  # fmt: skip
+        return {"name": self.p.name, "kind": self.p.kind, "figures": figures, "aliases": self.p.names, "summary": [s for s in summary if s], "assessment": table, "kpis": kpis, "chapters": self.chapters,
                 "actions": [{"priority": a, "text": b} for a, b in sorted(dict.fromkeys(self.actions), key=lambda x: order[x[0]])], "references": list(refs.values())[:40]}  # fmt: skip
 
 

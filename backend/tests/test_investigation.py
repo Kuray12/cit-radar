@@ -205,6 +205,8 @@ def test_model_analysis_cites_findings_and_connectors(db, net, investigate, mode
     cve(db)
     db.commit()
     net({"api.first.org": {"data": [{"cve": CVE, "epss": "0.91", "percentile": "0.99", "date": "2026-12-28"}]}})
+    llm["text"] = "Celah ini dipakai oleh APT99999 untuk serangan lewat CVE-2020-1111 [E1]."
+    assert investigate(CVE).content["ai"]["used"] is False
     llm["text"] = "## Jawaban langsung\nCelah ini penting [E1].\n## Apa itu CVE ini?\nCelah yang sudah tercatat [E1]. EPSS telah menjawab [E3]."
     ai = investigate(CVE).content["ai"]
     prompt = llm["seen"][-1]["messages"][-1]["content"]
@@ -212,8 +214,6 @@ def test_model_analysis_cites_findings_and_connectors(db, net, investigate, mode
     assert "## Ringkasan Analisis" in prompt and "direct answer" not in llm["seen"][-1]["messages"][0]["content"]
     assert ai["text"].count("## ") == 1 and ai["text"].startswith("## Ringkasan Analisis\n")
     assert ai["used"] and "[F-001]" in ai["text"] and "[FIRST EPSS]" in ai["text"]
-    llm["text"] = "Celah ini dipakai oleh APT99999 untuk serangan lewat CVE-2020-1111 [E1]."
-    assert investigate(CVE).content["ai"]["used"] is False
 
 
 def test_api(db, sign_in):
@@ -302,3 +302,62 @@ def test_model_text_in_the_wrong_language_is_not_used(db, net, investigate, mode
     llm["text"] = ("The group [E1] is a threat and it has the means to attack the network of the target.")
     ai = investigate("APT29").content["ai"]
     assert not ai["used"] and "language" in ai["reason"]
+
+
+def test_reports_about_one_subject_agree(db, net, investigate, model, llm):  # noqa: F811
+    """The same figures for every name and subject type, the same text for the same evidence, and changes are listed."""
+    net({})
+    actor = named(db, ThreatActor, "qilin", techniques=[{"id": "T1486", "name": "Data Encrypted for Impact", "tactic": "impact"}])
+    group = named(db, RansomwareGroup, "qilin", description="Qilin ransomware was first observed in July of 2022.")
+    family = named(db, Malware, "Qilin", aliases=["Agenda"], description="A ransomware family active since at least 2022.")
+    link(db, ("ransomware_group", group.id), ("actor", actor.id), "same-as")
+    link(db, ("ransomware_group", group.id), ("malware", family.id))
+    for i in range(3):
+        ip = Ioc(**(SRC | {"ioc_type": "ipv4", "value": f"45.0.0.{i}", "search_text": "", "first_seen": now(), "last_seen": now()}))
+        db.add(ip)
+        db.flush()
+        link(db, ("ioc", ip.id), ("malware", family.id), "indicates")
+    db.commit()
+    llm["text"] = "## Ringkasan Analisis\nKelompok ini memeras korban dan dikenal di berbagai negara [E1]."
+    reports = [investigate(s, subject_type=k) for s, k in (("qilin", "auto"), ("Qilin", "actor"), ("agenda", "actor"), ("Agenda", "auto"))]
+    first = reports[0].content
+    assert first["dossiers"][0]["figures"] | {"malware": 0} == {"aliases": 1, "since": "2022", "techniques": 1, "malware": 0, "vulnerabilities": 0, "campaigns": 0, "iocs": 3, "claims": 0}
+    for r in reports[1:]:
+        c = r.content
+        assert c["dossiers"] == first["dossiers"] and c["executive_summary"] == first["executive_summary"]
+        assert [f["title"] for f in c["findings"]] == [f["title"] for f in first["findings"]]
+        assert c["meta"]["cover"] == first["meta"]["cover"] and c["investigation"]["changes"]["rows"] == []
+    asked = len(llm["seen"])
+    llm["text"] = "## Ringkasan Analisis\nTeks yang berbeda untuk kelompok yang sama [E1]."
+    again = investigate("qilin", subject_type="actor")
+    assert again.content["ai"]["text"] == first["ai"]["text"] and len(llm["seen"]) == asked
+    assert len(investigate("qilin", "agenda").content["dossiers"]) == 1
+    extra = Ioc(**(SRC | {"ioc_type": "ipv4", "value": "45.0.0.9", "search_text": "", "first_seen": now(), "last_seen": now()}))
+    db.add(extra)
+    db.flush()
+    link(db, ("ioc", extra.id), ("malware", family.id), "indicates")
+    db.commit()
+    changed = investigate("qilin")
+    assert changed.content["investigation"]["changes"]["rows"] == [{"subject": 0, "figure": "iocs", "before": 3, "now": 4}]
+    text = "\n".join(p.text for p in Document(io.BytesIO(next(f.data for f in changed.files if f.format == "docx"))).paragraphs)
+    assert "Perubahan sejak Laporan Sebelumnya" in text
+
+
+def test_claims_do_not_push_out_other_links(db):
+    from app.intel.serialize import relations_of
+
+    group, family = named(db, RansomwareGroup, "Akira"), named(db, Malware, "Akira")
+    link(db, ("ransomware_group", group.id), ("malware", family.id))
+    for i in range(12):
+        n = named(db, ThreatActor, f"Actor {i}")
+        link(db, ("actor", n.id), ("ransomware_group", group.id))
+    assert "malware" not in {r["type"] for r in relations_of(db, "ransomware_group", group.id, 5)}
+    rows = relations_of(db, "ransomware_group", group.id, 5, per_type=True)
+    assert [r["type"] for r in rows].count("actor") == 5 and "malware" in {r["type"] for r in rows}
+
+
+def test_alias_shared_with_a_malware_family_changes_nothing(db):
+    bear = named(db, ThreatActor, "APT29", aliases=["Cozy Bear"])
+    named(db, Malware, "CozyCar", aliases=["Cozy Bear"])
+    got = [[(t, o.id) for t, o in inv.resolve(db, n, k).seeds] for n in ("APT29", "cozy bear") for k in ("auto", "actor")]
+    assert got == [[("actor", bear.id)]] * 4

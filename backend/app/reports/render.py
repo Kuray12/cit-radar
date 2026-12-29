@@ -92,6 +92,9 @@ T = {  # English, Indonesian
     "trends": ("Threat Trends", "Tren Ancaman"), "ai": ("AI Analysis", "Analisis AI"),
     "recs": ("Recommendations", "Rekomendasi"), "appendix": ("Technical Appendix", "Lampiran Teknis"),
     "refs": ("References and Evidence", "Referensi dan Bukti"),
+    "changes": ("Changes since the previous report", "Perubahan sejak Laporan Sebelumnya"), "before": ("Previous", "Sebelumnya"), "nowc": ("This report", "Laporan ini"),
+    "changesp": ("The previous report about this subject was generated on {d}. The sources have supplied new or revised data since then.",
+                 "Laporan sebelumnya tentang subjek ini dibuat pada {d}. Sejak itu sumber mengirim data baru atau memperbarui data lama."),
     "assess": ("Threat Assessment", "Penilaian Tingkat Ancaman"), "aspect": ("Aspect", "Aspek"), "rating": ("Assessment", "Penilaian"),
     "deadline": ("Deadline", "Tenggat"), "due_critical": ("24–72 hours", "24–72 jam"), "due_high": ("7 days", "7 hari"), "due_medium": ("30 days", "30 hari"), "due_low": ("Next maintenance", "Pemeliharaan berikutnya"),
     "plan": ("The deadlines are suggestions by CIT RADAR. Adjust them to the policy and exposure of your organization.", "Tenggat adalah saran CIT RADAR. Sesuaikan dengan kebijakan dan tingkat paparan organisasi Anda."),
@@ -287,6 +290,27 @@ def _period_head(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
             ("chart", chart_trend(stats, t, lang), t["trendcap"])]  # fmt: skip
 
 
+_FIGURES = {
+    "aliases": ("Aliases", "Alias"), "since": ("Active since", "Aktif sejak"), "techniques": ("MITRE techniques", "Teknik MITRE"),
+    "malware": ("Malware and tools", "Malware dan tool"), "vulnerabilities": ("Vulnerabilities", "Kerentanan"),
+    "campaigns": ("Campaigns", "Campaign"), "iocs": ("Indicators (IOC)", "Indikator (IOC)"), "claims": ("Leak-site claims", "Klaim leak site"),
+}  # fmt: skip
+
+
+def _changes(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
+    """Figures that differ from the previous report about the same subject."""
+    changes = (content.get("investigation") or {}).get("changes")
+    if not changes or not changes["rows"]:
+        return []
+    lang, dossiers = content["meta"]["language"], content["dossiers"]
+
+    def show(v: Any) -> str:
+        return num(v, lang) if isinstance(v, int) else v or "—"
+
+    rows = [[(f"{dossiers[r['subject']]['name']}: " if len(dossiers) > 1 else "") + _FIGURES[r["figure"]][lang == "id"], show(r["before"]), show(r["now"])] for r in changes["rows"]]
+    return [("h2", t["changes"]), ("p", t["changesp"].format(d=day(changes["at"], lang, True))), ("table", [t["aspect"], t["before"], t["nowc"]], rows, [80, 47, 47])]
+
+
 def _scope(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
     meta, case, lang = content["meta"], content.get("investigation"), content["meta"]["language"]
 
@@ -343,7 +367,7 @@ def build_blocks(content: dict[str, Any]) -> list[tuple]:
     if content["risk"]:
         out += [("h1", t["risk"]), ("table", ["ID", t["finding"], t["likelihood"], t["impact"], t["riskl"]],
                  [[r["finding"], r["title"], f"{tr(r['likelihood'], lang)} ({r['basis'].replace('public exploit', tr('public exploit', lang))})", tr(r["impact"], lang), ("sev", r["risk"])] for r in content["risk"][:20]], [14, 68, 48, 22, 22])]  # fmt: skip
-    out += [("h1", t["appendix"]), *_scope(content, t)]
+    out += [("h1", t["appendix"]), *_scope(content, t), *_changes(content, t)]
     if case and findings:
         out += [("h2", t["list"]), ("table", ["ID", t["finding"], t["record"], t["severity"], t["confidence"], t["status"]],
                  [[f["id"], f["title"][:150], tr(f["type"], lang), ("sev", f["severity"]), tr(f["confidence"], lang), tr(f["validation_status"], lang)] for f in findings], [14, 58, 28, 22, 24, 28])]  # fmt: skip
