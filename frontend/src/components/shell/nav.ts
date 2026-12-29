@@ -30,10 +30,10 @@ export const NAV: { group: string | null; items: NavItem[] }[] = [
   ] },
   { group: t("AI Intelligence"), items: [{ href: "/assistant", label: t("AI Assistant"), icon: Bot, perm: "ai.use", badge: true }] },
   { group: t("Integration"), items: [
-    { href: "/integration/sources", label: t("Intelligence Sources"), icon: Radar, perm: "sources.read" },
-    { href: "/integration/ai", label: t("AI Integration"), icon: PlugZap, perm: "ai.settings.read" },
-    { href: "/integration/notifications", label: t("Notification Channels"), icon: BellRing, perm: "settings.manage" },
-    { href: "/integration/api-keys", label: t("API Keys"), icon: KeyRound, perm: "settings.manage" },
+    { href: "/integration/sources", label: t("Intelligence Sources"), icon: Radar, perm: "integration.manage" },
+    { href: "/integration/ai", label: t("AI Integration"), icon: PlugZap, perm: "integration.manage" },
+    { href: "/integration/notifications", label: t("Notification Channels"), icon: BellRing, perm: "integration.manage" },
+    { href: "/integration/api-keys", label: t("API Keys"), icon: KeyRound, perm: "integration.manage" },
   ] },
   { group: t("Settings"), items: [
     { href: "/settings/general", label: t("General"), icon: Settings, perm: "settings.manage" },

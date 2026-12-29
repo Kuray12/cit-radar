@@ -251,7 +251,7 @@ def dispatch(db: Session) -> dict[str, int]:
         except DeliveryError as exc:
             record(db, ch, subject, len(rows), str(exc))
             # Its own category could be sent through the channel that just failed, so it is only shown in the platform.
-            notify(db, "system", "high", f"Cannot send to {ch.name}", str(exc), "/integration/notifications", f"channel:{ch.id}:{now():%Y%m%d}", "settings.manage")
+            notify(db, "system", "high", f"Cannot send to {ch.name}", str(exc), "/integration/notifications", f"channel:{ch.id}:{now():%Y%m%d}", "integration.manage")
             out["failed"] += 1
         else:
             db.execute(insert(NotificationDelivery).values([{"channel_id": ch.id, "notification_id": n.id} for n in rows]).on_conflict_do_nothing())

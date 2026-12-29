@@ -2,86 +2,17 @@
 
 import { t, ts, tx } from "@/lib/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronDown, CircleUserRound, LogOut, Menu, Search } from "lucide-react";
+import { Bell, ChevronDown, CircleUserRound, LogOut, Menu } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { DropdownMenu as M } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
 import { api, get } from "@/lib/api";
-import { ago, cn, dateTime, SEV } from "@/lib/format";
-import type { Freshness, Note, Page, Severity } from "@/lib/types";
+import { ago, dateTime, SEV } from "@/lib/format";
+import type { Freshness, Note, Page } from "@/lib/types";
 import { DashboardControls } from "../dashboard/view";
 import { useToast } from "../providers";
 import { LanguageMenu } from "../language";
 import { useMe } from "./me";
-import { TYPE_ICON } from "./nav";
-
-interface Hit { title: string; path: string; severity: Severity; subtitle: string }
-interface Group { type: string; label: string; items: Hit[] }
-
-function GlobalSearch() {
-  const router = useRouter();
-  const box = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const [q, setQ] = useState("");
-  const [term, setTerm] = useState("");
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(0);
-  useEffect(() => { const t = setTimeout(() => { setTerm(q.trim()); setIndex(0); }, 220); return () => clearTimeout(t); }, [q]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); input.current?.focus(); input.current?.select(); } };
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    addEventListener("keydown", key);
-    addEventListener("pointerdown", away);
-    return () => { removeEventListener("keydown", key); removeEventListener("pointerdown", away); };
-  }, []);
-  const { data, isFetching, error } = useQuery({ queryKey: ["search", term], enabled: term.length >= 2, queryFn: () => get<{ groups: Group[] }>("/search", { q: term }) });
-  const hits = data?.groups.flatMap((g) => g.items) ?? [];
-  const go = (h: Hit) => { setOpen(false); input.current?.blur(); router.push(h.path); };
-  let n = -1;
-  return (
-    <div ref={box} className="relative w-full max-w-[578px]">
-      <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-cyan" aria-hidden />
-      <input ref={input} type="search" role="combobox" aria-expanded={open && term.length >= 2} aria-controls="search-results" aria-label={t("Search threat, CVE, actor, or IOC")} placeholder={t("Search threat, CVE, actor, or IOC...")}
-        value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") { setOpen(false); input.current?.blur(); }
-          if (e.key === "ArrowDown") { e.preventDefault(); setIndex((i) => Math.min(i + 1, hits.length - 1)); }
-          if (e.key === "ArrowUp") { e.preventDefault(); setIndex((i) => Math.max(i - 1, 0)); }
-          const hit = hits[index];
-          if (e.key === "Enter" && hit) go(hit);
-        }}
-        className="field h-[38px] w-full rounded-lg pr-20 pl-[52px] text-[14px] [&::-webkit-search-cancel-button]:hidden" />
-      <kbd className="absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-line-2 bg-panel-2 px-2 py-0.5 font-sans text-xs text-soft sm:block">Ctrl + K</kbd>
-      {open && term.length >= 2 && (
-        <div id="search-results" role="listbox" className="absolute top-full right-0 left-0 z-50 mt-1.5 max-h-[70dvh] overflow-y-auto rounded-lg border border-line-2 bg-panel p-1.5 shadow-2xl">
-          {error && <p className="p-3 text-[13px] text-critical">{ts(error.message)}</p>}
-          {isFetching && !data && <p className="p-3 text-[13px] text-soft">{tx("Searching…")}</p>}
-          {data && !hits.length && <p className="p-3 text-[13px] text-soft">{tx("Nothing in the collected intelligence matches “{0}”.", term)}</p>}
-          {data?.groups.map((g) => {
-            const Icon = TYPE_ICON[g.type] ?? Search;
-            return (
-              <div key={g.type}>
-                <p className="px-2.5 pt-2 pb-1 text-xs text-dim">{ts(g.label)}</p>
-                {g.items.map((h) => {
-                  n += 1;
-                  const mine = n;
-                  return (
-                    <button key={`${g.type}${h.path}`} type="button" role="option" aria-selected={mine === index} onMouseEnter={() => setIndex(mine)} onClick={() => go(h)}
-                      className={cn("flex w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left", mine === index && "bg-panel-2")}>
-                      <Icon className="size-4 shrink-0" style={{ color: SEV[h.severity] }} aria-hidden />
-                      <span className="min-w-0 flex-1"><span className="block truncate text-[13px]">{h.title}</span>{h.subtitle && <span className="block truncate text-xs text-dim">{h.subtitle}</span>}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Notifications() {
   const qc = useQueryClient();
@@ -130,18 +61,17 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
   return (
     <header className="sticky top-0 z-20 flex h-[59px] items-center gap-3 border-b border-line bg-[#020b15ee] px-3 backdrop-blur sm:gap-5 sm:pr-6 sm:pl-6">
       <button type="button" onClick={onMenu} aria-label={t("Open menu")} className="p-1 text-soft lg:hidden"><Menu className="size-6" /></button>
-      {can("intel.read") ? <GlobalSearch /> : <div className="flex-1" />}
+      {fresh && (
+        <div className="flex min-w-0 items-center gap-3 text-[13.5px]">
+          <span className="flex shrink-0 items-center gap-2 font-medium" style={{ color: `var(--color-${color})` }} title={fresh.live ? t("A source synchronized within the last 90 minutes") : t("No source synchronized within the last 90 minutes")}>
+            <span className="size-3 rounded-full bg-current shadow-[0_0_8px_currentColor]" />{fresh.live ? t("Live") : t("Stale")}
+          </span>
+          <span className="hidden h-5 w-px bg-line-2 md:block" />
+          <span className="hidden truncate text-[#d2e3ef] md:inline">{tx("Last Update:")} {fresh.last_update ? dateTime(fresh.last_update) : t("no synchronization yet")}</span>
+        </div>
+      )}
       <div className="ml-auto flex shrink-0 items-center gap-3 text-[13.5px] sm:gap-4">
-        {onDashboard && <DashboardControls className="hidden 2xl:flex" />}
-        {fresh && (
-          <>
-            <span className="hidden items-center gap-2 font-medium md:flex" style={{ color: `var(--color-${color})` }} title={fresh.live ? t("A source synchronized within the last 90 minutes") : t("No source synchronized within the last 90 minutes")}>
-              <span className="size-3 rounded-full bg-current shadow-[0_0_8px_currentColor]" />{fresh.live ? t("Live") : t("Stale")}
-            </span>
-            <span className="hidden text-[#d2e3ef] xl:inline">{tx("Last Update:")} {fresh.last_update ? dateTime(fresh.last_update) : t("no synchronization yet")}</span>
-            <span className="hidden h-5 w-px bg-line-2 md:block" />
-          </>
-        )}
+        {onDashboard && <DashboardControls className="hidden xl:flex" />}
         <LanguageMenu />
         <Notifications />
         <M.Root>

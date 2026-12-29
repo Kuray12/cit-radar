@@ -227,7 +227,7 @@ def test_opencti_relationships_connect_objects_of_different_pages(db, opencti, f
 def test_opencti_refusal_is_reported_by_the_test_and_by_the_sync(db, opencti, feed, monkeypatch, sign_in):
     answer = lambda body: monkeypatch.setattr(registry, "probe", lambda **_: {  # noqa: E731
         "status_code": 200, "latency_ms": 5, "bytes_read": 9, "content": body if isinstance(body, bytes) else json.dumps(body).encode()})  # fmt: skip
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     test = lambda: c.post(f"/sources/{opencti.id}/test").json()  # noqa: E731
     answer(REFUSED)
     assert test()["ok"] is False and "does not accept this API token" in test()["error"]
@@ -243,7 +243,7 @@ def test_opencti_refusal_is_reported_by_the_test_and_by_the_sync(db, opencti, fe
 
 
 def test_masked_key_is_refused_and_pasted_forms_are_accepted(db, opencti, sign_in):
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     for masked in ("****P_Gf", "••••••••P_Gf"):
         r = c.patch(f"/sources/{opencti.id}", json={"api_key": masked})
         assert r.status_code == 422 and "masked version" in r.json()["detail"]
@@ -297,7 +297,7 @@ def test_ransomware_live_moves_to_api_pro_with_a_key(db, ransomware, sign_in):
     run_sync(db, groups.id)
     run_sync(db, attacks.id)
     assert not any("api-pro" in url for url, _h, _p in calls)
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     saved = c.patch(f"/sources/{groups.id}", json={"api_key": "pro-key-1"}).json()
     assert saved["endpoint"] == "https://api-pro.ransomware.live" and "pro-key-1" not in str(saved)
     db.expire_all()
@@ -357,6 +357,6 @@ def test_pro_key_is_not_sent_to_a_changed_address(db, ransomware, sign_in):
     (groups, attacks), _calls = ransomware
     attacks.endpoint = "https://mirror.example/feed"
     db.commit()
-    sign_in("administrator").patch(f"/sources/{groups.id}", json={"api_key": "pro-key-1"})
+    sign_in("super_admin").patch(f"/sources/{groups.id}", json={"api_key": "pro-key-1"})
     db.expire_all()
     assert attacks.endpoint == "https://mirror.example/feed" and attacks.api_key_enc is None

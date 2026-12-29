@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Plus, X } from "lucide-react";
+import { CheckCircle2, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Gate } from "@/components/shell/me";
@@ -53,6 +53,7 @@ function View() {
   const { data, error } = useQuery({ queryKey: ["api-keys"], queryFn: () => get<{ permissions: Record<string, string>; items: Key[] }>("/api-keys") });
   const [open, setOpen] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
+  const onDeleted = (k: Key) => { if (made?.key.endsWith(k.hint.slice(-4))) setMade(null); };
   return (
     <div className="space-y-3">
       {made && <Created made={made} onClose={() => setMade(null)} />}
@@ -63,7 +64,8 @@ function View() {
             { key: "u", head: t("Last used"), cell: (k) => <span className="whitespace-nowrap">{k.last_used_at ? ago(k.last_used_at) : t("Never")}{k.last_used_ip && <div className="text-xs text-dim">{k.last_used_ip}</div>}</span> },
             { key: "e", head: t("Expires"), cell: (k) => <span className="whitespace-nowrap">{k.expires_at ? day(k.expires_at) : t("No expiry")}</span> }, { key: "s", head: t("Status"), cell: (k) => <StatusBadge value={k.status} /> },
             { key: "c", head: t("Created by"), cell: (k) => <>{k.created_by}<div className="text-xs whitespace-nowrap text-dim">{day(k.created_at)}</div></> },
-            { key: "a", head: "", cell: (k) => k.status !== "revoked" && <Button onClick={() => { if (confirm(t("Revoke \"{0}\"? Tools that use this key lose access at once.", k.name))) void run("del", () => api("DELETE", `/api-keys/${k.id}`), t("Key revoked")); }}>{tx("Revoke")}</Button> }]} />
+            { key: "a", head: "", cell: (k) => <span className="flex items-center justify-end gap-1">{k.status !== "revoked" && <Button onClick={() => { if (confirm(t("Revoke \"{0}\"? Tools that use this key lose access at once.", k.name))) void run("del", () => api("POST", `/api-keys/${k.id}/revoke`), t("Key revoked")); }}>{tx("Revoke")}</Button>}
+              <Button size="icon" variant="ghost" title={t("Delete")} aria-label={t("Delete {0}", k.name)} onClick={() => { if (confirm(t("Delete \"{0}\"? It disappears from this list, and tools that use it lose access at once.", k.name))) void run("del", () => api("DELETE", `/api-keys/${k.id}`), t("Key deleted")).then((ok) => { if (ok) onDeleted(k); }); }}><Trash2 className="size-4" /></Button></span> }]} />
         )}
       </Panel>
       <Panel title={t("How to use a key")}><p className="text-[13px] text-soft">{tx("Send it in the header X-API-Key, or as a Bearer token. A key can make 120 requests a minute.")} <Link href="/docs/quickstart" className="text-cyan hover:underline">{tx("Open quickstart")}</Link></p></Panel>
@@ -71,4 +73,4 @@ function View() {
     </div>
   );
 }
-export default function Page() { return <Gate perm="settings.manage"><PageHeader title={t("API Keys")} description={t("Let other tools read from CIT RADAR without a user password.")} /><View /></Gate>; }
+export default function Page() { return <Gate perm="integration.manage"><PageHeader title={t("API Keys")} description={t("Let other tools read from CIT RADAR without a user password.")} /><View /></Gate>; }

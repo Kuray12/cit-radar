@@ -100,7 +100,7 @@ export default function Page() {
   const { can } = useMe();
   const [lang, setLang] = useState<Lang>("curl");
   const base = `${typeof location === "undefined" ? "" : location.origin}/api/v1`;
-  const manage = can("settings.manage");
+  const manage = can("integration.manage");
   const tabs = <Tabs tabs={LANGS} value={lang} onChange={setLang} label={t("Programming language")} />;
   return (
     <>
@@ -110,7 +110,7 @@ export default function Page() {
         <nav aria-label={t("On this page")} className="hidden lg:block"><ol className="sticky top-20 space-y-1 border-l border-line text-[13px]">{TOC.map(([id, l]) => <li key={id}><a href={`#${id}`} className="-ml-px block border-l border-transparent py-1 pl-3 text-soft hover:border-cyan hover:text-ink">{l}</a></li>)}</ol></nav>
         <div className="panel min-w-0 space-y-8 p-4 sm:p-6">
           <Section id="key" title={TOC[0][1]}>
-            <Text>{manage ? tx("Create a key in API Keys and choose only the permissions the tool needs. The key is shown once.") : tx("Ask an administrator for an API key. They create it in API Keys.")}</Text>
+            <Text>{manage ? tx("Create a key in API Keys and choose only the permissions the tool needs. The key is shown once.") : tx("Ask a super admin for an API key. They create it in API Keys.")}</Text>
             <Text>{tx("Store the key in an environment variable instead of in the script:")}</Text>
             {tabs}<Code text={SAVE[lang]} title={lang === "powershell" ? "PowerShell" : "Shell"} />
           </Section>

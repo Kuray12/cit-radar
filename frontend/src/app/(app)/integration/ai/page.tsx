@@ -20,4 +20,4 @@ function View() {
   const { can } = useMe();
   return <div className="space-y-3"><Providers /><Models /><div className="grid gap-3 xl:grid-cols-2"><ModelRouting /><RagSettings /></div>{can("audit.read") && <Logs />}</div>;
 }
-export default function Page() { return <Gate perm="ai.settings.read"><PageHeader title={t("AI Integration")} description={t("Connect Ollama, OpenAI or any OpenAI-compatible endpoint, choose models and configure retrieval.")} /><View /></Gate>; }
+export default function Page() { return <Gate perm="integration.manage"><PageHeader title={t("AI Integration")} description={t("Connect Ollama, OpenAI or any OpenAI-compatible endpoint, choose models and configure retrieval.")} /><View /></Gate>; }

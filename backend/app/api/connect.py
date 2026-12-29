@@ -62,12 +62,12 @@ def _smtp_out(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/smtp", tags=["notifications"])
-def get_smtp(p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def get_smtp(p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     return _smtp_out(deliver.smtp_settings(db))
 
 
 @router.put("/smtp", tags=["notifications"])
-def put_smtp(body: SmtpIn, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def put_smtp(body: SmtpIn, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     old = deliver.smtp_settings(db)
     # A stored password is never sent to a server it was not entered for.
     if body.password is None and old["password_enc"] and body.host != old["host"]:
@@ -149,7 +149,7 @@ def _store(db: Session, c: Channel, body: ChannelIn) -> None:
 
 
 @router.get("/channels", tags=["notifications"])
-def list_channels(p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def list_channels(p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     return {"categories": CATEGORIES, "items": [channel_out(db, c) for c in db.scalars(select(Channel).order_by(Channel.id))]}
 
 
@@ -160,7 +160,7 @@ def channel_names(p: Principal = Depends(require("reports.manage")), db: Session
 
 
 @router.post("/channels", tags=["notifications"], status_code=201)
-def create_channel(body: ChannelIn, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def create_channel(body: ChannelIn, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     c = Channel(enabled=False, created_by=p.user.id, since=now())
     _store(db, c, body)
     db.add(c)
@@ -170,7 +170,7 @@ def create_channel(body: ChannelIn, request: Request, p: Principal = Depends(req
 
 
 @router.put("/channels/{channel_id}", tags=["notifications"])
-def update_channel(channel_id: int, body: ChannelIn, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def update_channel(channel_id: int, body: ChannelIn, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     c = _channel(db, channel_id)
     _store(db, c, body)
     audit(db, "channel.update", user=p.user, request=request, target=c.name, to=body.recipients or body.chat_id)
@@ -179,7 +179,7 @@ def update_channel(channel_id: int, body: ChannelIn, request: Request, p: Princi
 
 
 @router.delete("/channels/{channel_id}", tags=["notifications"], status_code=204)
-def delete_channel(channel_id: int, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def delete_channel(channel_id: int, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     c = _channel(db, channel_id)
     audit(db, "channel.delete", user=p.user, request=request, target=c.name)
     db.delete(c)
@@ -187,7 +187,7 @@ def delete_channel(channel_id: int, request: Request, p: Principal = Depends(req
 
 
 @router.post("/channels/{channel_id}/test", tags=["notifications"])
-def test_channel(channel_id: int, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def test_channel(channel_id: int, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     rate_limit(f"channel-test:{p.user.id}", 10, 60)
     c = _channel(db, channel_id)
     audit(db, "channel.test", user=p.user, request=request, target=c.name)
@@ -199,7 +199,7 @@ def test_channel(channel_id: int, request: Request, p: Principal = Depends(requi
 
 
 @router.get("/channels/{channel_id}/log", tags=["notifications"])
-def channel_log(channel_id: int, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def channel_log(channel_id: int, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     rows = db.scalars(select(ChannelLog).where(ChannelLog.channel_id == channel_id).order_by(ChannelLog.id.desc()).limit(30))
     return [{"id": r.id, "subject": r.subject, "items": r.items, "error": r.error, "created_at": r.created_at} for r in rows]
 
@@ -209,7 +209,7 @@ class TokenIn(BaseModel):
 
 
 @router.post("/telegram/chats", tags=["notifications"])
-def find_chats(body: TokenIn, p: Principal = Depends(require("settings.manage"))):
+def find_chats(body: TokenIn, p: Principal = Depends(require("integration.manage"))):
     rate_limit(f"channel-test:{p.user.id}", 10, 60)
     try:
         return deliver.telegram_chats(body.token.strip())
@@ -248,13 +248,13 @@ def key_out(k: ApiKey, user: str | None) -> dict[str, Any]:
 
 
 @router.get("/api-keys", tags=["api keys"])
-def list_keys(p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def list_keys(p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     rows = db.execute(select(ApiKey, User.username).outerjoin(User, User.id == ApiKey.created_by).order_by(ApiKey.id.desc()))
     return {"permissions": {k: PERMISSIONS[k] for k in KEY_PERMISSIONS}, "items": [key_out(k, u) for k, u in rows]}
 
 
 @router.post("/api-keys", tags=["api keys"], status_code=201)
-def create_key(body: KeyIn, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+def create_key(body: KeyIn, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
     """The key is part of this answer only. The database keeps a hash."""
     if bad := [x for x in body.permissions if x not in KEY_PERMISSIONS or not p.can(x)]:
         raise HTTPException(422, f"An API key cannot have this permission: {bad[0][:60]}")
@@ -267,13 +267,26 @@ def create_key(body: KeyIn, request: Request, p: Principal = Depends(require("se
     return key_out(k, p.user.username) | {"key": token}
 
 
-@router.delete("/api-keys/{key_id}", tags=["api keys"], status_code=204)
-def revoke_key(key_id: int, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
-    k = db.get(ApiKey, key_id)
-    if k is None:
+def _key(db: Session, key_id: int) -> ApiKey:
+    if (k := db.get(ApiKey, key_id)) is None:
         raise HTTPException(404, "API key not found")
+    return k
+
+
+@router.post("/api-keys/{key_id}/revoke", tags=["api keys"])
+def revoke_key(key_id: int, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
+    """Stop the key but keep it in the list."""
+    k = _key(db, key_id)
     k.revoked_at = k.revoked_at or now()
     audit(db, "api_key.revoke", user=p.user, request=request, target=k.name)
     db.commit()
+    return key_out(k, None)
 
 
+@router.delete("/api-keys/{key_id}", tags=["api keys"], status_code=204)
+def delete_key(key_id: int, request: Request, p: Principal = Depends(require("integration.manage")), db: Session = Depends(get_db)):
+    """Remove the key. An active key stops at once. The audit log keeps its name."""
+    k = _key(db, key_id)
+    audit(db, "api_key.delete", user=p.user, request=request, target=k.name, hint=k.hint)
+    db.delete(k)
+    db.commit()

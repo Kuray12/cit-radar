@@ -37,7 +37,7 @@ function View() {
   return (
     <div className={cn("space-y-3", !assistant && "pb-14")}>
       <h1 className="sr-only">{tx("Dashboard")}</h1>
-      <DashboardControls className="justify-end 2xl:hidden" />
+      <DashboardControls className="justify-end xl:hidden" />
       {error && <ErrorNote error={error} retry={() => void refetch()} />}
       <KpiRow data={data} />
       <div className={cn("grid grid-cols-1 gap-3", assistant && "xl:grid-cols-[minmax(0,1fr)_345px]")}>

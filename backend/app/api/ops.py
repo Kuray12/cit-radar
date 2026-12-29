@@ -665,7 +665,7 @@ def list_jobs(page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100), s
 
 
 @router.post("/system/jobs/{job_id}/retry", tags=["system"], status_code=202)
-def retry_job(job_id: int, request: Request, p: Principal = Depends(require("sources.manage")), db: Session = Depends(get_db)):
+def retry_job(job_id: int, request: Request, p: Principal = Depends(require("settings.manage")), db: Session = Depends(get_db)):
     j = db.get(Job, job_id)
     if j is None or j.status != "failed":
         raise HTTPException(409, "Only failed jobs can be retried")

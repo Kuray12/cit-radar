@@ -65,7 +65,7 @@ function View() {
           {forCustomer ? <OutputFields value={form.config} onChange={(config) => set({ config })} /> : <ConfigFields value={form.config} onChange={(config) => set({ config })} meta={meta} />}
           <fieldset><legend className="mb-1.5 text-[13px] text-soft">{tx("Send the finished report to")}</legend>
             {usable.length ? <div className="flex flex-wrap gap-x-4 gap-y-1.5">{usable.map((c) => <Check key={c.id} checked={form.channels.includes(c.id)} onChange={(on) => set({ channels: on ? [...form.channels, c.id] : form.channels.filter((i) => i !== c.id) })}>{c.name} ({c.kind === "email" ? t("E-mail") : "Telegram"})</Check>)}</div>
-              : <p className="text-[13px] text-dim">{tx("No channel yet. An administrator adds one in Notification Channels.")}</p>}</fieldset>
+              : <p className="text-[13px] text-dim">{tx("No channel yet. A super admin adds one in Notification Channels.")}</p>}</fieldset>
           <Button type="submit" variant="primary" busy={busy === "save"} disabled={!form.config.formats.length}>{tx("Save schedule")}</Button>
         </form>}
       </Dialog>

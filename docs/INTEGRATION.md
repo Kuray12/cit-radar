@@ -148,6 +148,7 @@ curl -H "Authorization: Bearer crk_..." "https://radar.example.com/api/v1/asset-
 - A key has the permissions chosen for it, and never more than its creator has now. Users, settings, secrets and keys are out of reach.
 - Limit: 120 requests a minute per key. The answer is 429 above that, 401 for a wrong, expired or revoked key, 403 without the permission.
 - Changes made with a key appear in the audit log with the name of the key. Deactivating its creator stops the key.
+- *Revoke* stops a key and keeps it in the list. *Delete* also removes it from the list; the audit log keeps its name.
 
 Browsers use the session cookie: sign in with `POST /api/v1/auth/login` and send the
 returned `csrf_token` in `X-CSRF-Token` with every change.

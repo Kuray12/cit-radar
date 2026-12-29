@@ -32,7 +32,7 @@ export function ChatView({ chat }: { chat: Chat }) {
             <BotAvatar />
             <div className="min-w-0 flex-1 space-y-2.5 rounded-lg border border-line-2 bg-panel-2/60 p-3 text-[13px]">
               <p>{tx("Ask about CVEs, IOCs, threat actors, ransomware, phishing or incidents. Answers use only the intelligence collected here and cite their sources.")}</p>
-              {status && !status.model && <p className="text-medium">{tx("No AI model is configured, so answers list the evidence without analysis.")}{can("ai.settings.manage") && <> <Link href="/integration/ai" className="underline">{tx("Add a provider")}</Link></>}</p>}
+              {status && !status.model && <p className="text-medium">{tx("No AI model is configured, so answers list the evidence without analysis.")}{can("integration.manage") && <> <Link href="/integration/ai" className="underline">{tx("Add a provider")}</Link></>}</p>}
               <ul className="space-y-1.5">{EXAMPLES.map((x) => <li key={x}><button type="button" onClick={() => void chat.send(x)} className="w-full rounded border border-line-2 px-2.5 py-1.5 text-left text-soft hover:border-cyan hover:text-ink">{x}</button></li>)}</ul>
             </div>
           </div>

@@ -107,7 +107,7 @@ def test_every_change_is_denied_to_viewers_except_personal_ones(sign_in):
 @pytest.mark.parametrize(("role", "allowed", "denied"), [
     ("viewer", ["/dashboard", "/intel/iocs", "/reports"], ["/sources", "/users", "/audit", "/ai/settings"]),
     ("analyst", ["/dashboard", "/reports", "/intel/iocs/export.csv"], ["/users", "/audit", "/ai/settings"]),
-    ("administrator", ["/sources", "/users", "/ai/settings", "/system/health"], []),
+    ("administrator", ["/users", "/ai/settings", "/system/health"], ["/sources"]),
 ])  # fmt: skip
 def test_roles(sign_in, role, allowed, denied):
     c = sign_in(role)

@@ -116,4 +116,4 @@ function View() {
     </div>
   );
 }
-export default function Page() { return <Gate perm="settings.manage"><PageHeader title={t("Notification Channels")} description={t("Send alerts and finished reports to Telegram or e-mail.")} /><View /></Gate>; }
+export default function Page() { return <Gate perm="integration.manage"><PageHeader title={t("Notification Channels")} description={t("Send alerts and finished reports to Telegram or e-mail.")} /><View /></Gate>; }

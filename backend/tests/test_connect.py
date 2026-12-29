@@ -128,7 +128,7 @@ def test_a_failed_channel_waits_and_is_reported(db, mail):
     assert job_notify(db, {})["failed"] == 1
     db.refresh(c)
     assert c.status == "error" and "does not accept the sender" in c.last_error and c.retry_at > now() and not deliver.waiting(db)
-    assert db.scalar(select(Notification).where(Notification.permission == "settings.manage"))
+    assert db.scalar(select(Notification).where(Notification.permission == "integration.manage"))
     mail.refuse_sender = False
     c.retry_at = now()
     db.commit()
@@ -154,7 +154,7 @@ def bot(monkeypatch):
 
 
 def test_channels_are_managed_without_showing_secrets(db, sign_in, bot):
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     assert c.post("/telegram/chats", json={"token": TOKEN}).json() == [{"id": "-42", "name": "SOC <Group>", "type": "group"}]
     assert "@BotFather" in c.post("/telegram/chats", json={"token": "nope"}).json()["detail"]
     body = {"name": "Telegram SOC", "kind": "telegram", "token": TOKEN, "chat_id": "-42", "categories": ["asset"]}
@@ -192,7 +192,7 @@ def test_customer_reports_reach_only_the_right_channel(db, mail, world, sign_in)
     assert next(m.iter_attachments()).get_filename() == "r.pdf" and "Bank punya 2 aset" in m.get_body(("plain",)).get_content()
     with pytest.raises(deliver.DeliveryError):
         deliver.deliver_report(db, r.id, other.id)
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     assert c.post(f"/reports/{r.id}/send", json={"channel_id": other.id}).status_code == 409
     assert c.post(f"/reports/{r.id}/send", json={"channel_id": own.id}).status_code == 202
     plan = {"name": "Bulanan", "category": "customer", "cron": "0 7 1 * *", "customer_id": one.id, "channels": [own.id], "config": {"language": "id"}}
@@ -213,7 +213,7 @@ def test_customer_reports_reach_only_the_right_channel(db, mail, world, sign_in)
 
 
 def test_api_keys_are_limited_hashed_and_revocable(db, sign_in, make_user):
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     assert c.post("/api-keys", json={"name": "x", "permissions": ["intel.read"]}).status_code == 422
     assert c.post("/api-keys", json={"name": "Bad", "permissions": ["users.manage"]}).status_code == 422
     made = c.post("/api-keys", json={"name": "Wazuh", "permissions": ["intel.read"], "expires_days": 30}).json()
@@ -233,8 +233,23 @@ def test_api_keys_are_limited_hashed_and_revocable(db, sign_in, make_user):
     assert tool.get("/intel/iocs", headers={"X-API-Key": key}).status_code == 401
     db.execute(update(ApiKey).values(expires_at=None))
     db.commit()
-    assert c.delete(f"/api-keys/{made['id']}").status_code == 204
+    assert c.post(f"/api-keys/{made['id']}/revoke").json()["status"] == "revoked" and len(c.get("/api-keys").json()["items"]) == 1
     assert tool.get("/intel/iocs", headers={"X-API-Key": key}).status_code == 401
+    again = c.post("/api-keys", json={"name": "Active", "permissions": ["intel.read"]}).json()
+    for i in (made["id"], again["id"]):
+        assert c.delete(f"/api-keys/{i}").status_code == 204
+    assert c.get("/api-keys").json()["items"] == [] and c.delete(f"/api-keys/{made['id']}").status_code == 404
+    assert tool.get("/intel/iocs", headers={"X-API-Key": again["key"]}).status_code == 401
+
+
+def test_only_a_super_admin_reaches_integrations(db, sign_in):
+    pages = ("/sources", "/channels", "/smtp", "/api-keys")
+    for role in ("administrator", "analyst", "viewer"):
+        c = sign_in(role)
+        assert [c.get(u).status_code for u in pages] == [403] * 4, role
+        assert not {"integration.manage", "sources.read", "sources.manage"} & set(c.get("/auth/me").json()["permissions"])
+    top = sign_in("super_admin")
+    assert [top.get(u).status_code for u in pages] == [200] * 4
 
 
 def test_alerts_are_handled_like_tickets(db, world, sign_in, make_user):  # noqa: F811
@@ -289,7 +304,7 @@ def test_the_quickstart_examples_work_with_the_named_permission(db, world, sign_
     """The documentation page reads the same file, so it cannot describe a request that fails."""
     engine.match(db)
     alert = db.scalar(select(AssetAlert.id).limit(1))
-    c = sign_in("administrator")
+    c = sign_in("super_admin")
     tool = TestClient(app, base_url="http://testserver/api/v1")
     root = Path(__file__).resolve().parents[2] / "frontend/src/app/(app)/docs/quickstart/examples.json"
     examples = json.loads(root.read_text(encoding="utf-8"))

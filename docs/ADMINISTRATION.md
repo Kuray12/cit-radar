@@ -5,7 +5,7 @@
 | Role | Can do |
 |---|---|
 | Super Admin | Everything, including custom roles |
-| Administrator | Users, sources, integrations, settings, audit logs |
+| Administrator | Users, settings, AI settings, audit logs. The Integration menu belongs to the Super Admin |
 | Security Analyst | Investigate, export, run correlation, use AI, generate reports |
 | Viewer | Read intelligence and reports |
 
@@ -56,7 +56,7 @@ A missing alert is not proof that an asset is safe: a source can be late or leav
 
 ## Notification channels
 
-**Integration → Notification Channels** (permission `settings.manage`) sends notifications and reports out of the platform.
+**Integration → Notification Channels** (permission `integration.manage`, Super Admin only) sends notifications and reports out of the platform.
 
 - **Telegram.** Create a bot with @BotFather, send it a message or add it to a group, paste the token and press *Find chats*.
 - **E-mail.** Set up the mail server once, then only enter recipients per channel. The sender is `no-reply@citradar` until you change it.

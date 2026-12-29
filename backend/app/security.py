@@ -45,6 +45,7 @@ PERMISSIONS: dict[str, str] = {
     "ai.settings.read": "View AI settings, token usage and performance",
     "ai.settings.manage": "Manage AI providers, models, pricing and limits",
     "ai.audit.read": "View the AI audit log",
+    "integration.manage": "Manage integrations: AI, notification channels and API keys",
     "sources.read": "View intelligence source status",
     "sources.manage": "Configure and synchronize intelligence sources",
     "assets.read": "View customers, their assets and asset alerts",
@@ -57,14 +58,14 @@ PERMISSIONS: dict[str, str] = {
     "system.read": "View system health",
 }
 _viewer = {"intel.read", "reports.read"}
-_analyst = _viewer | {"intel.export", "correlation.run", "reports.generate", "ai.use", "sources.read", "system.read",
+_analyst = _viewer | {"intel.export", "correlation.run", "reports.generate", "ai.use", "system.read",
                       "assets.read", "assets.manage"}  # fmt: skip
 SYSTEM_ROLES: dict[str, tuple[str, str, set[str]]] = {
     "super_admin": ("Super Admin", "Full platform access", set(PERMISSIONS)),
     "administrator": (
         "Administrator",
-        "Manages users, sources, integrations and settings",
-        set(PERMISSIONS) - {"roles.manage"},
+        "Manages users and settings",
+        set(PERMISSIONS) - {"roles.manage", "integration.manage", "sources.read", "sources.manage"},
     ),
     "analyst": ("Security Analyst", "Investigates threats and generates reports", _analyst),
     "viewer": ("Viewer", "Read-only access to intelligence and reports", _viewer),
