@@ -53,12 +53,13 @@ class AssetIn(BaseModel):
 
 def _counts(db: Session, column) -> dict[int, dict[str, int]]:
     rows = db.execute(select(column, func.count().filter(CERTAIN), func.count().filter(~CERTAIN),
-                             func.count().filter(CERTAIN, AssetAlert.severity == "critical"), func.count().filter(CERTAIN, AssetAlert.is_kev))
+                             func.count().filter(CERTAIN, AssetAlert.severity == "critical"), func.count().filter(CERTAIN, AssetAlert.severity == "high"),
+                             func.count().filter(CERTAIN, AssetAlert.is_kev))
                       .where(OPEN, column.is_not(None)).group_by(column))  # fmt: skip
-    return {k: {"affected": a, "check": c, "critical": s, "kev": e} for k, a, c, s, e in rows}
+    return {k: {"affected": a, "check": c, "critical": s, "high": h, "kev": e} for k, a, c, s, h, e in rows}
 
 
-NONE = {"affected": 0, "check": 0, "critical": 0, "kev": 0}
+NONE = {"affected": 0, "check": 0, "critical": 0, "high": 0, "kev": 0}
 
 
 # ----------------------------------------------------------------------- customers

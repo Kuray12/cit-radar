@@ -112,7 +112,7 @@ export interface Health { status: string; problems: string[]; components: { name
 export interface Note { id: number; category: string; severity: Severity; title: string; body: string; link: string; created_at: string; read: boolean }
 export interface GraphData { nodes: { id: string; type: string; entity_id: number; title: string; path: string; severity: Severity; level: number }[]; edges: { id: number; source: string; target: string; rel_type: string; confidence: string; basis: string; evidence: EvidenceLink[] }[]; truncated: boolean }
 
-export interface AlertCounts { affected: number; check: number; critical: number; kev: number }
+export interface AlertCounts { affected: number; check: number; critical: number; high: number; kev: number }
 export interface Customer { id: number; name: string; note: string; assets: number; alerts: AlertCounts }
 export interface AssetProduct { key: string; vendor: string; product: string; cves?: number }
 export interface Asset {

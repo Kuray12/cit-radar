@@ -4,7 +4,6 @@ import { t, tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { Siren } from "lucide-react";
 import { get } from "@/lib/api";
-import { cn } from "@/lib/format";
 import type { AssetAlert, Page } from "@/lib/types";
 import { Badge, Panel, TextLink } from "../ui";
 
@@ -43,10 +42,4 @@ export function AffectedAssets({ type, id }: { type: string; id: number }) {
       </ul>
     </Panel>
   );
-}
-
-export function CountCell({ value, tone, href }: { value: number; tone?: string; href?: string }) {
-  if (!value) return <span className="text-dim">0</span>;
-  const text = <span className={cn("font-medium tabular-nums", tone)}>{value.toLocaleString()}</span>;
-  return href ? <TextLink href={href}>{text}</TextLink> : text;
 }
