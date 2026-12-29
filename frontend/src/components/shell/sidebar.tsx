@@ -13,7 +13,7 @@ import { Tip } from "../ui";
 import { useMe } from "./me";
 import { NAV, type NavItem } from "./nav";
 
-export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Pick<Health, "status" | "problems" | "resources" | "checked_at">>("/system/status"), refetchInterval: 30_000 });
+const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Pick<Health, "status" | "problems" | "resources" | "checked_at">>("/system/status"), refetchInterval: 30_000 });
 
 function Item({ item, active, compact, onNavigate }: { item: NavItem; active: boolean; compact: boolean; onNavigate: () => void }) {
   const Icon = item.icon;
