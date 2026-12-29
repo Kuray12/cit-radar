@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { cn, safeUrl } from "@/lib/format";
 import type { Block, Dossier } from "@/lib/types";
 import { ExtLink, Panel } from "../ui";
@@ -45,7 +46,7 @@ export function DossierView({ d, prefix }: { d: Dossier; prefix: boolean }) {
         <dl className="text-[13px]">{d.assessment.map(([k, v]) => <div key={k} className="grid gap-x-3 border-t border-line py-1.5 sm:grid-cols-[180px_minmax(0,1fr)]"><dt className="text-soft">{k}</dt><dd>{v}</dd></div>)}</dl>
       </Panel>
       {d.chapters.map((c, i) => <Panel key={i} title={name(c.title)}><div className="space-y-3">{c.blocks.map((b, i) => <Part key={i} b={b} />)}</div></Panel>)}
-      {d.references.length > 0 && <Panel title={name("References")}><ul className="max-h-72 space-y-1 overflow-y-auto text-[13px]">{d.references.map((r, i) => safeUrl(r.url) && <li key={i} className="[overflow-wrap:anywhere]"><ExtLink href={safeUrl(r.url)}>{r.title || r.url}</ExtLink></li>)}</ul></Panel>}
+      {d.references.length > 0 && <Panel title={name(t("References"))}><ul className="max-h-72 space-y-1 overflow-y-auto text-[13px]">{d.references.map((r, i) => safeUrl(r.url) && <li key={i} className="[overflow-wrap:anywhere]"><ExtLink href={safeUrl(r.url)}>{r.title || r.url}</ExtLink></li>)}</ul></Panel>}
     </>
   );
 }

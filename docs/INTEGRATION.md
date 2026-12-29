@@ -44,6 +44,22 @@ A MISP or OpenCTI host with a private address must also be listed in `CITRADAR_P
 Each run reads the newest actors, campaigns, malware and tools (2,000), vulnerabilities (1,000), indicators (2,000) and
 relationships between them (5,000). A vulnerability is only linked when its CVE is already stored.
 
+#### ransomware.live API Pro
+
+ransomware.live works without a key through its public API. With a key of API Pro (free at https://my.ransomware.live/)
+CIT RADAR uses `api-pro.ransomware.live` instead. Open ransomware.live in Intelligence Sources, enter the key and select
+Save and connect. The address changes by itself, and the same key is used for ransomware.live Cyberattacks. An address
+that an administrator changed is left alone and does not get the key.
+
+| | Public API | API Pro |
+|---|---|---|
+| First synchronization | Claims of this and last month | Claims of the last 12 months |
+| Groups | Description, tools, techniques | Also exploited CVEs and indicators (IP, domain, URL, hash, e-mail) |
+
+Details are read for 40 groups per run, the most active first, and again after 7 days, which stays below the limit of 60
+requests a minute. Indicators and CVEs become relationships with the basis "the source lists ...". Leak-site addresses
+are not stored. Removing the key returns both sources to the public API.
+
 ### Custom sources
 
 **Add source** supports RSS or Atom, STIX/TAXII 2.1, MISP, JSON and CSV feeds. For JSON and CSV, map the fields of the
@@ -88,7 +104,7 @@ that can answer, stores the answers with their source records, and follows recor
 | CVE | NVD, FIRST EPSS, GitHub Security Advisories, OSV.dev, VulnCheck KEV, AlienVault OTX, MISP |
 | IP address | SANS ISC, AbuseIPDB, VirusTotal, ThreatFox, URLhaus, AlienVault OTX, MISP |
 | Domain, URL, hash | VirusTotal (not URLs), ThreatFox, URLhaus, MalwareBazaar (hashes), AlienVault OTX, MISP |
-| Actor, campaign | ransomware.live (known groups), AlienVault OTX, MISP |
+| Actor, campaign | ransomware.live (known groups; API Pro with a key), AlienVault OTX, MISP |
 
 Other sources are used from the collected data. The subject itself is sent to the sources that are asked; the form can turn
 that off. Private IP addresses are never sent. API: `POST /api/v1/reports/subjects` (preview) and

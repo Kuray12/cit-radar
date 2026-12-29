@@ -1,5 +1,6 @@
 "use client";
 
+import { t, ts, tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Bot, CheckCircle2, ChevronDown, Download, FileText, Loader2, UserRound, XCircle } from "lucide-react";
 import Link from "next/link";
@@ -14,8 +15,8 @@ import { ExtLink, SeverityBadge, StatusBadge } from "../ui";
 export function Steps({ steps, busy }: { steps: Step[]; busy?: boolean }) {
   return (
     <ul className="space-y-1.5 text-[12.5px] text-soft">
-      {steps.map((s, i) => <li key={i} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" aria-hidden /><span>{s.label} ({s.found})</span></li>)}
-      {busy && <li className="flex gap-2"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-cyan" aria-hidden /><span>Working…</span></li>}
+      {steps.map((s, i) => <li key={i} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" aria-hidden /><span>{ts(s.label)} ({s.found})</span></li>)}
+      {busy && <li className="flex gap-2"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-cyan" aria-hidden /><span>{tx("Working…")}</span></li>}
     </ul>
   );
 }
@@ -50,23 +51,22 @@ export function EvidenceList({ items, scope }: { items: Evidence[]; scope: strin
   );
 }
 
-function ReportCard({ report, lang }: { report: NonNullable<AnswerMeta["report"]>; lang?: string }) {
+function ReportCard({ report }: { report: NonNullable<AnswerMeta["report"]> }) {
   const { can } = useMe();
-  const idn = lang === "id";
   const { data, error } = useQuery({
     queryKey: ["report", report.id], enabled: can("reports.read"), queryFn: () => get<ReportFull>(`/reports/${report.id}`),
     refetchInterval: (q) => (q.state.error || ["completed", "failed"].includes(q.state.data?.status ?? "") ? false : 2500),
   });
-  if (error) return <p className="text-xs text-dim">{idn ? "Laporan ini sudah tidak tersedia." : "This report is no longer available."}</p>;
+  if (error) return <p className="text-xs text-dim">{t("This report is no longer available.")}</p>;
   if (!data || data.status === "queued" || data.status === "running") {
     return (
       <div className="space-y-1.5 rounded-md border border-line-2 bg-bg/50 p-2.5 text-[12.5px]">
-        {data?.stages.map((s) => <p key={s.name} className="flex gap-2 text-soft"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" />{human(s.name)}: {s.detail}</p>)}
-        <p className="flex gap-2"><Loader2 className="size-4 animate-spin text-cyan" />{idn ? "Menyusun laporan" : "Generating the report"}{data?.stage ? `: ${human(data.stage)}` : ""}…</p>
+        {data?.stages.map((s) => <p key={s.name} className="flex gap-2 text-soft"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" />{human(s.name)}: {ts(s.detail)}</p>)}
+        <p className="flex gap-2"><Loader2 className="size-4 animate-spin text-cyan" />{t("Generating the report")}{data?.stage ? `: ${human(data.stage)}` : ""}…</p>
       </div>
     );
   }
-  if (data.status === "failed") return <p className="flex gap-2 text-[12.5px]"><XCircle className="size-4 shrink-0 text-critical" />{idn ? "Laporan gagal dibuat" : "The report failed"}: {data.error}</p>;
+  if (data.status === "failed") return <p className="flex gap-2 text-[12.5px]"><XCircle className="size-4 shrink-0 text-critical" />{t("The report failed")}: {ts(data.error ?? "")}</p>;
   const findings = data.content.findings;
   const kev = findings.filter((f) => f.section === "kev").length;
   return (
@@ -75,19 +75,19 @@ function ReportCard({ report, lang }: { report: NonNullable<AnswerMeta["report"]
         <a key={f.format} href={url(`/reports/${data.id}/files/${f.format}`)} download className="flex items-center gap-2.5 rounded-lg border border-line-2 bg-[#0b2338] p-2 hover:border-cyan">
           <span className="grid size-8 shrink-0 place-items-center rounded bg-critical text-[9px] font-bold text-white"><FileText className="size-4" aria-hidden />{f.format.toUpperCase()}</span>
           <span className="min-w-0 flex-1"><span className="block truncate text-[12.5px]">{f.filename}</span><span className="text-[11px] text-soft">{bytes(f.size)}</span></span>
-          <span className="grid size-8 place-items-center rounded border border-line-2 text-cyan"><Download className="size-4" aria-label="Download" /></span>
+          <span className="grid size-8 place-items-center rounded border border-line-2 text-cyan"><Download className="size-4" aria-label={t("Download")} /></span>
         </a>
       ))}
       <div className="text-[12.5px]">
-        <p className="mb-1.5 flex items-center gap-2 font-semibold">{idn ? "Ringkasan" : "Summary"}: <SeverityBadge value={data.severity} /></p>
+        <p className="mb-1.5 flex items-center gap-2 font-semibold">{t("Summary")}: <SeverityBadge value={data.severity} /></p>
         <ul className="space-y-0.5 text-[#d5e6f2]">
-          <li>{idn ? "Temuan" : "Findings"}: {findings.length}</li>
-          <li>Critical: {findings.filter((f) => f.severity === "critical").length}</li>
-          {kev > 0 && <li>CISA KEV: {kev}</li>}
-          <li>{idn ? "Validasi" : "Validation"}: {data.validation.checks.filter((c) => c.passed).length}/{data.validation.checks.length}</li>
+          <li>{t("Findings")}: {findings.length}</li>
+          <li>{tx("Critical: {0}", findings.filter((f) => f.severity === "critical").length)}</li>
+          {kev > 0 && <li>{tx("CISA KEV: {0}", kev)}</li>}
+          <li>{t("Validation")}: {data.validation.checks.filter((c) => c.passed).length}/{data.validation.checks.length}</li>
         </ul>
       </div>
-      <Link href={`/reports/${data.id}`} className="mx-auto flex w-fit items-center gap-2 rounded-md border border-cyan/60 px-3.5 py-1.5 text-[13px] text-cyan hover:bg-cyan/10">{idn ? "Lihat Detail Report" : "View Report Details"} <ArrowRight className="size-4" aria-hidden /></Link>
+      <Link href={`/reports/${data.id}`} className="mx-auto flex w-fit items-center gap-2 rounded-md border border-cyan/60 px-3.5 py-1.5 text-[13px] text-cyan hover:bg-cyan/10">{t("View Report Details")} <ArrowRight className="size-4" aria-hidden /></Link>
     </div>
   );
 }
@@ -105,16 +105,16 @@ function Assistant({ m }: { m: ChatMessage }) {
       {!!meta.steps?.length && <Steps steps={meta.steps} />}
       <div className={long && !more ? "relative max-h-80 overflow-hidden" : ""}>
         <AnswerText text={m.content} evidence={evidence} scope={scope} />
-        {long && !more && <button type="button" onClick={() => setMore(true)} className="absolute inset-x-0 bottom-0 flex items-end justify-center gap-1 bg-[linear-gradient(transparent,#0b2439_70%)] pt-14 pb-1 text-[13px] text-cyan">Show all <ChevronDown className="size-4" aria-hidden /></button>}
+        {long && !more && <button type="button" onClick={() => setMore(true)} className="absolute inset-x-0 bottom-0 flex items-end justify-center gap-1 bg-[linear-gradient(transparent,#0b2439_70%)] pt-14 pb-1 text-[13px] text-cyan">{tx("Show all")} <ChevronDown className="size-4" aria-hidden /></button>}
       </div>
-      {meta.report && <ReportCard report={meta.report} lang={meta.language} />}
+      {meta.report && <ReportCard report={meta.report} />}
       {evidence.length > 0 && (
         <div className="space-y-1.5 border-t border-line pt-2 text-xs text-soft">
-          <p className="flex flex-wrap items-center gap-1.5">Confidence <StatusBadge value={meta.confidence ?? "low"} />{meta.mode === "evidence_only" ? <span>Collected evidence, no AI analysis</span> : meta.model && <span>{meta.model}</span>}</p>
-          {!!meta.validation?.unsupported_identifiers.length && <p className="text-medium">Not found in the evidence: {meta.validation.unsupported_identifiers.join(", ")}</p>}
-          {!!meta.limitations?.length && <details><summary className="cursor-pointer">Limitations ({meta.limitations.length})</summary><ul className="mt-1 list-disc space-y-0.5 pl-4">{meta.limitations.map((l) => <li key={l}>{l}</li>)}</ul></details>}
-          {!!meta.related?.length && <details><summary className="cursor-pointer">Related findings ({meta.related.length})</summary><ul className="mt-1 space-y-0.5">{meta.related.map((r) => <li key={r.path}><Link href={r.path} className="text-cyan hover:underline">{r.title}</Link></li>)}</ul></details>}
-          <details id={`${scope}-evidence`}><summary className="cursor-pointer">Evidence and sources ({shown.length})</summary><EvidenceList items={shown} scope={scope} /></details>
+          <p className="flex flex-wrap items-center gap-1.5">{tx("Confidence")} <StatusBadge value={meta.confidence ?? "low"} />{meta.mode === "evidence_only" ? <span>{tx("Collected evidence, no AI analysis")}</span> : meta.model && <span>{meta.model}</span>}</p>
+          {!!meta.validation?.unsupported_identifiers.length && <p className="text-medium">{tx("Not found in the evidence: {0}", meta.validation.unsupported_identifiers.join(", "))}</p>}
+          {!!meta.limitations?.length && <details><summary className="cursor-pointer">{tx("Limitations ({0})", meta.limitations.length)}</summary><ul className="mt-1 list-disc space-y-0.5 pl-4">{meta.limitations.map((l) => <li key={l}>{ts(l)}</li>)}</ul></details>}
+          {!!meta.related?.length && <details><summary className="cursor-pointer">{tx("Related findings ({0})", meta.related.length)}</summary><ul className="mt-1 space-y-0.5">{meta.related.map((r) => <li key={r.path}><Link href={r.path} className="text-cyan hover:underline">{r.title}</Link></li>)}</ul></details>}
+          <details id={`${scope}-evidence`}><summary className="cursor-pointer">{tx("Evidence and sources ({0})", shown.length)}</summary><EvidenceList items={shown} scope={scope} /></details>
         </div>
       )}
     </div>

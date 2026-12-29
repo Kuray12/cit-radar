@@ -22,7 +22,7 @@ from app.db import now
 from app.ingest.actors import _OTX_TYPES, _lookup, save_misp_event
 from app.ingest.base import ConnectorError, Context, clean, parse_dt, slug
 from app.ingest.registry import missing_setup, safe_message
-from app.ingest.threats import _group, _save_victim, _victim_id, save_ioc
+from app.ingest.threats import _group, _save_victim, _victim_id, rl_headers, rl_rows, save_ioc
 from app.ingest.vulns import _save_ghsa, _save_nvd, apply_flags
 from app.intel.correlate import correlate_indicators, correlate_vulnerabilities
 from app.intel.relations import RelationBatch
@@ -261,7 +261,10 @@ def _misp(ctx: Context, s: Subject, body: Any) -> Answer:
 
 # ----------------------------------------------------------------------- ransomware groups
 def _ransomware(ctx: Context, s: Subject, body: Any) -> Answer:
-    rows = [r for r in body if isinstance(r, dict) and r.get("victim") and slug(r.get("group") or "") == slug(s.value)] if isinstance(body, list) else []
+    try:
+        rows = [r for r in rl_rows(body) if r.get("victim") and slug(r.get("group") or "") == slug(s.value)]
+    except ConnectorError:
+        rows = []
     if not rows:
         return False, "No claim", ""
     rows.sort(key=lambda r: str(r.get("discovered") or ""), reverse=True)
@@ -298,6 +301,13 @@ def _urlhaus_request(s: Subject, endpoint: str, key: str) -> dict[str, Any]:
     return {"url": f"{_origin(endpoint)}/v1/{path}/", "method": "POST", "data": {name: s.value}, "headers": {"Auth-Key": key}}
 
 
+def _ransomware_request(s: Subject, endpoint: str, key: str) -> dict[str, Any]:
+    base = endpoint.rstrip("/")
+    if key:
+        return {"url": f"{base}/victims/", "params": {"group": s.value}, "headers": rl_headers(key)}
+    return {"url": f"{base}/groupvictims/{quote(s.value, safe='')}"}
+
+
 def _threatfox_request(s: Subject, endpoint: str, key: str) -> dict[str, Any]:
     query = {"query": "search_hash", "hash": s.value} if s.kind in HASHES else {"query": "search_ioc", "search_term": s.value}
     return {"url": endpoint, "method": "POST", "json": query, "headers": {"Auth-Key": key}}
@@ -326,7 +336,7 @@ HANDLERS: dict[str, Handler] = {  # keyed by source kind; NVD first, because EPS
     "urlhaus": Handler(_urlhaus_request, _urlhaus, ("ipv4", "domain", "url", "md5", "sha256")),
     "bazaar": Handler(lambda s, e, k: {"url": e, "method": "POST", "data": {"query": "get_info", "hash": s.value},
                                        "headers": {"Auth-Key": k}}, _bazaar, HASHES),
-    "ransomware_live": Handler(lambda s, e, k: {"url": f"{e.rstrip('/')}/groupvictims/{quote(s.value, safe='')}"}, _ransomware, ("actor", "name")),
+    "ransomware_live": Handler(_ransomware_request, _ransomware, ("actor", "name")),
     "otx": Handler(_otx_request, _otx, ("cve", *IPS, "domain", "url", *HASHES, *NAMES)),
     "misp": Handler(_misp_request, _misp, ("cve", *IPS, "domain", "url", "email", *HASHES, *NAMES)),
 }  # fmt: skip

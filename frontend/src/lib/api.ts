@@ -1,5 +1,7 @@
 "use client";
 
+import { ts } from "./i18n";
+
 let csrf = "";
 export const setCsrf = (token: string) => { csrf = token; };
 
@@ -22,10 +24,10 @@ export function qs(query: Query = {}): string {
 export const url = (path: string, query?: Query) => `/api/v1${path}${qs(query)}`;
 
 async function failure(res: Response): Promise<ApiError> {
-  let message = `The request failed (HTTP ${res.status})`;
+  let message = ts(`The request failed (HTTP ${res.status})`);
   try {
     const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string") message = body.detail;
+    if (typeof body.detail === "string") message = ts(body.detail);
   } catch { /* the body is not JSON */ }
   if (res.status === 401 && !location.pathname.startsWith("/login")) {
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load drops all cached data
@@ -42,7 +44,7 @@ export async function send(method: string, path: string, body?: unknown): Promis
   try {
     res = await fetch(url(path), { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, "Cannot reach the server. Check your connection.");
+    throw new ApiError(0, ts("Cannot reach the server. Check your connection."));
   }
   if (!res.ok) throw await failure(res);
   return res;

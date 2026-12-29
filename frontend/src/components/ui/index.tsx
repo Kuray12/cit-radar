@@ -1,5 +1,6 @@
 "use client";
 
+import { t, ts, tx } from "@/lib/i18n";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Loader2, X } from "lucide-react";
 import Link from "next/link";
@@ -125,7 +126,7 @@ export function Dialog({ open, onClose, title, description, children, wide }: { 
               <D.Title className="text-base font-semibold">{title}</D.Title>
               {description && <D.Description className="mt-0.5 text-[13px] text-soft">{description}</D.Description>}
             </div>
-            <D.Close className="rounded p-1 text-soft hover:text-ink" aria-label="Close"><X className="size-4" /></D.Close>
+            <D.Close className="rounded p-1 text-soft hover:text-ink" aria-label={t("Close")}><X className="size-4" /></D.Close>
           </div>
           {children}
         </D.Content>
@@ -146,7 +147,7 @@ export const TipProvider = T.Provider;
 
 export const Skeleton = ({ className }: { className?: string }) => <div className={cn("animate-pulse rounded bg-panel-2", className)} />;
 export function Loading({ rows = 6 }: { rows?: number }) {
-  return <div className="space-y-2 py-2" role="status" aria-label="Loading">{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-7" />)}</div>;
+  return <div className="space-y-2 py-2" role="status" aria-label={t("Loading")}>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-7" />)}</div>;
 }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -161,8 +162,8 @@ export function ErrorNote({ error, retry }: { error: unknown; retry?: () => void
   return (
     <div role="alert" className="my-2 flex flex-wrap items-center gap-3 rounded-md border border-critical/40 bg-critical/10 px-3 py-2 text-[13px]">
       <AlertTriangle className="size-4 shrink-0 text-critical" aria-hidden />
-      <span className="min-w-0 flex-1 break-words">{error instanceof Error ? error.message : String(error)}</span>
-      {retry && <Button onClick={retry}>Try again</Button>}
+      <span className="min-w-0 flex-1 break-words">{ts(error instanceof Error ? error.message : String(error))}</span>
+      {retry && <Button onClick={retry}>{tx("Try again")}</Button>}
     </div>
   );
 }
@@ -210,12 +211,12 @@ export function DataTable<T>({ rows, columns, rowKey, sort, onSort }: { rows: T[
 export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (p: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / size));
   return (
-    <nav aria-label="Pages" className="flex items-center justify-between gap-3 pt-3 text-[13px] text-soft">
-      <span className="tabular-nums">{total ? `${num((page - 1) * size + 1)}–${num(Math.min(page * size, total))} of ${num(total)}` : "0 results"}</span>
+    <nav aria-label={t("Pages")} className="flex items-center justify-between gap-3 pt-3 text-[13px] text-soft">
+      <span className="tabular-nums">{total ? t("{0}–{1} of {2}", num((page - 1) * size + 1), num(Math.min(page * size, total)), num(total)) : t("0 results")}</span>
       <span className="flex items-center gap-2">
-        <Button size="icon" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft className="size-4" /></Button>
+        <Button size="icon" aria-label={t("Previous page")} disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft className="size-4" /></Button>
         <span className="tabular-nums">{num(page)} / {num(pages)}</span>
-        <Button size="icon" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}><ChevronRight className="size-4" /></Button>
+        <Button size="icon" aria-label={t("Next page")} disabled={page >= pages} onClick={() => onPage(page + 1)}><ChevronRight className="size-4" /></Button>
       </span>
     </nav>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tx } from "@/lib/i18n";
 import { useIsFetching, useQueryClient, type Query as CachedQuery } from "@tanstack/react-query";
 import { CalendarRange, Check, ChevronDown, RefreshCw, Timer } from "lucide-react";
 import { DropdownMenu as M } from "radix-ui";
@@ -11,8 +12,8 @@ import { Button, Dialog, Field, Input, Select } from "../ui";
 
 export type RangeWindow = "24h" | "7d" | "30d" | "custom";
 export interface Range { window: RangeWindow; start: string; end: string }
-const RANGES: [RangeWindow, string][] = [["24h", "Last 24 hours"], ["7d", "Last 7 days"], ["30d", "Last 30 days"]];
-const REFRESH: [number, string][] = [[0, "Off"], [30, "30s"], [60, "1m"], [300, "5m"]];
+const RANGES: [RangeWindow, string][] = [["24h", t("Last 24 hours")], ["7d", t("Last 7 days")], ["30d", t("Last 30 days")]];
+const REFRESH: [number, string][] = [[0, t("Off")], [30, "30s"], [60, "1m"], [300, "5m"]];
 const UNITS = { seconds: 1, minutes: 60, hours: 3600 } as const;
 const MIN_REFRESH = 10, MAX_REFRESH = 86400;
 
@@ -53,7 +54,7 @@ export function useAutoRefresh() {
   }, [seconds, reload]);
 }
 
-const short = (s: number) => (s === 0 ? "Off" : s % 3600 === 0 ? `${s / 3600}h` : s % 60 === 0 ? `${s / 60}m` : `${s}s`);
+const short = (s: number) => (s === 0 ? t("Off") : s % 3600 === 0 ? `${s / 3600}h` : s % 60 === 0 ? `${s / 60}m` : `${s}s`);
 
 function Menu({ icon, label, title, children }: { icon: ReactNode; label: string; title: string; children: ReactNode }) {
   return (
@@ -74,13 +75,13 @@ function RangeDialog({ value, onClose, onSave }: { value: Range; onClose: () => 
   const [end, setEnd] = useState(value.end || isoDay(0));
   const submit = (e: FormEvent) => { e.preventDefault(); onSave({ window: "custom", start, end }); };
   return (
-    <Dialog open onClose={onClose} title="Custom time range" description="At most one year. Applies to the cards, map and trends of the dashboard.">
+    <Dialog open onClose={onClose} title={t("Custom time range")} description={t("At most one year. Applies to the cards, map and trends of the dashboard.")}>
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="From">{(id) => <Input id={id} type="date" required min={isoDay(365)} max={end} value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
-          <Field label="To">{(id) => <Input id={id} type="date" required min={start} max={isoDay(0)} value={end} onChange={(e) => setEnd(e.target.value)} />}</Field>
+          <Field label={t("From")}>{(id) => <Input id={id} type="date" required min={isoDay(365)} max={end} value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
+          <Field label={t("To")}>{(id) => <Input id={id} type="date" required min={start} max={isoDay(0)} value={end} onChange={(e) => setEnd(e.target.value)} />}</Field>
         </div>
-        <Button type="submit" variant="primary">Apply</Button>
+        <Button type="submit" variant="primary">{tx("Apply")}</Button>
       </form>
     </Dialog>
   );
@@ -93,13 +94,13 @@ function RefreshDialog({ value, onClose, onSave }: { value: number; onClose: () 
   const seconds = Number(amount) * UNITS[unit];
   const ok = Number.isInteger(seconds) && seconds >= MIN_REFRESH && seconds <= MAX_REFRESH;
   return (
-    <Dialog open onClose={onClose} title="Custom refresh interval" description="From 10 seconds to 24 hours.">
+    <Dialog open onClose={onClose} title={t("Custom refresh interval")} description={t("From 10 seconds to 24 hours.")}>
       <form onSubmit={(e) => { e.preventDefault(); if (ok) onSave(seconds); }} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Every">{(id) => <Input id={id} type="number" min={1} step={1} required value={amount} onChange={(e) => setAmount(e.target.value)} />}</Field>
-          <Field label="Unit">{(id) => <Select id={id} className="w-full" value={unit} onChange={(e) => setUnit(e.target.value as keyof typeof UNITS)}>{Object.keys(UNITS).map((u) => <option key={u} value={u}>{u}</option>)}</Select>}</Field>
+          <Field label={t("Every")}>{(id) => <Input id={id} type="number" min={1} step={1} required value={amount} onChange={(e) => setAmount(e.target.value)} />}</Field>
+          <Field label={t("Unit")}>{(id) => <Select id={id} className="w-full" value={unit} onChange={(e) => setUnit(e.target.value as keyof typeof UNITS)}>{Object.keys(UNITS).map((u) => <option key={u} value={u}>{u}</option>)}</Select>}</Field>
         </div>
-        <Button type="submit" variant="primary" disabled={!ok}>Apply</Button>
+        <Button type="submit" variant="primary" disabled={!ok}>{tx("Apply")}</Button>
       </form>
     </Dialog>
   );
@@ -116,15 +117,15 @@ export function DashboardControls({ className }: { className?: string }) {
   const preset = REFRESH.some(([s]) => s === refresh);
   return (
     <div className={cn("flex items-center gap-1.5", className)}>
-      <Menu title="Time range" label={label} icon={<CalendarRange className="size-4 text-cyan" aria-hidden />}>
+      <Menu title={t("Time range")} label={label} icon={<CalendarRange className="size-4 text-cyan" aria-hidden />}>
         {RANGES.map(([k, l]) => <Choice key={k} on={range.window === k} onPick={() => setRange({ ...range, window: k })}>{l}</Choice>)}
-        <Choice on={range.window === "custom"} onPick={() => setDialog("range")}>Custom…</Choice>
+        <Choice on={range.window === "custom"} onPick={() => setDialog("range")}>{tx("Custom…")}</Choice>
       </Menu>
-      <Menu title="Auto refresh" label={short(refresh)} icon={<Timer className="size-4 text-cyan" aria-hidden />}>
+      <Menu title={t("Auto refresh")} label={short(refresh)} icon={<Timer className="size-4 text-cyan" aria-hidden />}>
         {REFRESH.map(([s, l]) => <Choice key={s} on={refresh === s} onPick={() => setRefresh(s)}>{l}</Choice>)}
-        <Choice on={!preset} onPick={() => setDialog("refresh")}>{preset ? "Custom…" : `Custom (${short(refresh)})…`}</Choice>
+        <Choice on={!preset} onPick={() => setDialog("refresh")}>{preset ? t("Custom…") : t("Custom ({0})…", short(refresh))}</Choice>
       </Menu>
-      <button type="button" onClick={() => void reload()} aria-label="Refresh now" title="Refresh now" className="field grid size-7 place-items-center text-soft hover:border-cyan/50 hover:text-cyan"><RefreshCw className={cn("size-4", busy && "animate-spin")} aria-hidden /></button>
+      <button type="button" onClick={() => void reload()} aria-label={t("Refresh now")} title={t("Refresh now")} className="field grid size-7 place-items-center text-soft hover:border-cyan/50 hover:text-cyan"><RefreshCw className={cn("size-4", busy && "animate-spin")} aria-hidden /></button>
       {dialog === "range" && <RangeDialog value={range} onClose={() => setDialog(null)} onSave={(r) => { setRange(r); setDialog(null); }} />}
       {dialog === "refresh" && <RefreshDialog value={refresh} onClose={() => setDialog(null)} onSave={(s) => { setRefresh(s); setDialog(null); }} />}
     </div>

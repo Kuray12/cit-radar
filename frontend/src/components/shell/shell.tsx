@@ -1,5 +1,6 @@
 "use client";
 
+import { tx } from "@/lib/i18n";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "@/lib/format";
 import { MeProvider } from "./me";
@@ -15,7 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const toggle = () => { localStorage.setItem(KEY, compact ? "full" : "compact"); dispatchEvent(new Event("storage")); };
   return (
     <MeProvider>
-      <a href="#content" className="sr-only z-50 rounded bg-cyan px-3 py-2 text-[#02131f] focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
+      <a href="#content" className="sr-only z-50 rounded bg-cyan px-3 py-2 text-[#02131f] focus:not-sr-only focus:fixed focus:top-2 focus:left-2">{tx("Skip to content")}</a>
       <Sidebar compact={compact} onToggle={toggle} open={open} onClose={() => setOpen(false)} />
       <div className={cn("transition-[padding]", compact ? "lg:pl-16" : "lg:pl-[216px]")}>
         <TopBar onMenu={() => setOpen(true)} />

@@ -1,13 +1,14 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import { useId } from "react";
 import { num } from "@/lib/format";
 
 export const SERIES = [
   { key: "cve", label: "CVE", color: "var(--color-low)" },
-  { key: "ransomware", label: "Ransomware", color: "var(--color-critical)" },
-  { key: "phishing", label: "Phishing", color: "var(--color-medium)" },
-  { key: "cyber_attack", label: "Cyber Attack", color: "var(--color-teal)" },
+  { key: "ransomware", label: t("Ransomware"), color: "var(--color-critical)" },
+  { key: "phishing", label: t("Phishing"), color: "var(--color-medium)" },
+  { key: "cyber_attack", label: t("Cyber Attack"), color: "var(--color-teal)" },
 ] as const;
 
 /** Small trend line. It is decorative: the exact values are in the card's text. */

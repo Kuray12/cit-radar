@@ -18,16 +18,35 @@ from app.intel.explain import _IMPACT, _VECTOR, _same, cwe_catalog, cwe_name, ve
 from app.intel.serialize import relations_of
 from app.models import (
     INTEL_MODELS,
+    EpssScore,
     ExploitReference,
     IntelligenceSource,
     IntelRelationship,
+    Ioc,
     KevEntry,
+    Malware,
     RansomwareVictim,
     SecurityAdvisory,
     SourceRecord,
 )
 from app.reports.lang import CWE_ID, FUNCTIONS, TACTICS, TECHNIQUES, country, day, joined, num, region, tr
 
+CHAIN = ("reconnaissance", "resource development", "initial access", "execution", "persistence", "privilege escalation", "credential access", "discovery",
+         "lateral movement", "collection", "command and control", "exfiltration", "impact")  # fmt: skip
+# What the loss of each property means, for a reader who does not know CVSS.
+LOSS = {
+    "C": ("An attacker can read data the system holds: files, credentials, configuration and customer data.", "Penyerang bisa membaca data di sistem: berkas, kredensial, konfigurasi, dan data pelanggan."),
+    "I": ("An attacker can change data or settings, plant code or add accounts.", "Penyerang bisa mengubah data atau pengaturan, menanam kode, atau menambah akun."),
+    "A": ("An attacker can stop the service or make it unusable.", "Penyerang bisa menghentikan layanan atau membuatnya tidak dapat dipakai."),
+}
+# Where to look for an indicator, by type: log source, what to search.
+HUNT = {
+    "IP": [("Firewall, NetFlow", "Connections to or from the address, also blocked ones; note ports, volume and regular intervals", "Koneksi dari atau ke alamat ini, termasuk yang diblokir; catat port, volume, dan jeda yang teratur"), ("VPN, SSH, web login", "Sign-ins from the address and failed attempts before them", "Login dari alamat ini dan percobaan gagal sebelumnya"), ("Web server, WAF", "Requests from the address and the paths it asked for", "Permintaan dari alamat ini dan path yang dimintanya"), ("EDR", "Processes that opened a connection to the address", "Proses yang membuka koneksi ke alamat ini")],
+    "DOMAIN": [("DNS", "Queries for the domain and its subdomains, with the device that asked", "Kueri untuk domain ini dan subdomainnya, beserta perangkat yang meminta"), ("Proxy, TLS (SNI)", "Connections to the domain, with user, time and bytes sent", "Koneksi ke domain ini, beserta pengguna, waktu, dan jumlah data terkirim"), ("Mail gateway", "Mail with the domain as sender or in a link", "Email dengan domain ini sebagai pengirim atau di dalam tautan"), ("EDR", "Processes and browser history that contain the domain", "Proses dan riwayat browser yang memuat domain ini")],
+    "URL": [("Proxy", "Requests for the full address and for other paths on the same host", "Permintaan ke alamat lengkap ini dan path lain di host yang sama"), ("Mail gateway", "Mail that contains the link, with all recipients", "Email yang memuat tautan ini, beserta semua penerimanya"), ("DNS", "Queries for the host of the address", "Kueri untuk host dari alamat ini"), ("EDR", "Files that were downloaded and started shortly after the visit", "Berkas yang diunduh dan dijalankan sesaat setelah kunjungan")],
+    "HASH": [("EDR, antivirus", "Files with this hash on all devices, also in quarantine", "Berkas dengan hash ini di semua perangkat, termasuk karantina"), ("Process logs (Sysmon 1)", "Starts of the file, its parent process and command line", "Eksekusi berkas, proses induk, dan command line-nya"), ("Mail gateway, sandbox", "Attachments with this hash and their recipients", "Lampiran dengan hash ini dan penerimanya"), ("File servers", "Copies under other names", "Salinan dengan nama lain")],
+    "EMAIL": [("Mail gateway", "Mail from the address, similar senders and all recipients", "Email dari alamat ini, pengirim yang mirip, dan semua penerimanya"), ("Mailbox audit", "Replies, forwarding rules and opened attachments", "Balasan, aturan penerusan, dan lampiran yang dibuka"), ("Identity provider", "Sign-ins of the recipients after the mail arrived", "Login penerima setelah email masuk")],
+}
 ORDER = ["actor", "ransomware_group", "malware", "campaign", "vulnerability", "ioc", "phishing", "victim", "incident", "advisory", "news"]
 IOC_LIMIT = {"summary": 25, "standard": 100, "detailed": 250}
 ROWS = {"summary": 8, "standard": 25, "detailed": 80}
@@ -173,6 +192,7 @@ class Writer:
         self.chapters: list[dict[str, Any]] = []
         self.actions: list[tuple[str, str]] = []
         self.claims = 0
+        self.names = dict(db.execute(select(IntelligenceSource.key, IntelligenceSource.name)).tuples().all())
 
     def t(self, en: str, idn: str) -> str:
         return idn if self.i else en
@@ -301,8 +321,7 @@ class Writer:
             rest = [k for k in tactics if k not in (*entry, *hide)]
             if rest and self.detail != "summary":
                 blocks += [["p", t("The other recorded techniques:", "Teknik lain yang tercatat:")], table(rest)]
-            steps = [k for k in ("reconnaissance", "resource development", "initial access", "execution", "persistence", "privilege escalation", "credential access", "discovery",
-                                 "lateral movement", "collection", "command and control", "exfiltration", "impact") if k in tactics]  # fmt: skip
+            steps = [k for k in CHAIN if k in tactics]
             if len(steps) > 2:
                 blocks += [["h2", t("Attack Chain", "Alur Serangan (Attack Chain)")],
                            ["p", t("The recorded techniques in the usual order of an attack. It is a model of the known methods, not the reconstruction of one incident.",
@@ -392,6 +411,73 @@ class Writer:
             self.actions.append(("high", TACTICS["impact"][2 + i]))
         if own := [m.name for m in p.objs("malware") if m.kind != "tool"]:
             self.actions.append(("medium", t(f"Check that endpoint protection detects {self.join(own, 5)}. Use behaviour rules, not signatures alone.", f"Pastikan endpoint protection mendeteksi {self.join(own, 5)}. Pakai aturan perilaku, jangan hanya signature.")))
+
+    # ------------------------------------------------------------------- shared by CVE, indicator and campaign
+    def inherited(self) -> None:
+        """Techniques of the linked actors and malware. They describe the attackers, not the subject, and the text says so."""
+        p, t = self.p, self.t
+        found: dict[str, dict[str, Any]] = {}
+        linked = [(o, o.name) for k in ("actor", "ransomware_group", "malware", "campaign") for o in p.objs(k)]
+        if p.kind in ("ioc", "phishing"):
+            # An indicator leads to its malware, and the malware to its users, unless too many actors share it.
+            for m in p.objs("malware"):
+                users = [o for e, o, _r in _load(self.db, "malware", m.id) if e in ("actor", "ransomware_group")]
+                if len(users) <= 3:
+                    linked += [(o, f"{o.name} ({t('uses', 'memakai')} {m.name})") for o in users]
+        for o, who in linked:
+            for x in [*(getattr(o, "techniques", None) or []), *(getattr(o, "ttps", None) or [])]:
+                ident = str(x.get("id") or x.get("technique_id") or "")
+                if ident:
+                    row = found.setdefault(ident, {"id": ident, "name": x.get("name") or ident, "tactics": [a.strip() for a in (x.get("tactic") or "").lower().split(",") if a.strip() in TACTICS], "by": []})
+                    if who not in row["by"]:
+                        row["by"].append(who)
+        if not found:
+            return
+        rows = sorted(found.values(), key=lambda x: (-len(x["by"]), x["id"]))
+        steps: dict[str, list[str]] = {}
+        for x in rows:
+            for a in x["tactics"]:
+                steps.setdefault(a, []).append(x["name"])
+        blocks: list[list[Any]] = [["p", t(f"Actors and malware linked to {p.name} are known for the techniques below. They show what such attackers usually do. They do not prove that each technique was used together with {p.name}.",
+                                            f"Aktor dan malware yang terkait dengan {p.name} dikenal memakai teknik berikut. Ini menunjukkan apa yang biasanya dilakukan penyerang tersebut, bukan bukti bahwa setiap teknik dipakai bersama {p.name}.")]]  # fmt: skip
+        chain = [k for k in CHAIN if k in steps]
+        if len(chain) > 2:
+            blocks += [["flow", [[label(k), self.join(steps[k], 2)] for k in chain], t("Usual attack chain of the linked actors", "Alur serangan yang biasa dipakai aktor terkait")]]
+        blocks.append(["table", [t("Technique ID", "ID Teknik"), t("Name", "Nama"), t("Tactic", "Taktik"), t("Used by", "Dipakai oleh")],
+                       [[x["id"], x["name"], ", ".join(label(a) for a in x["tactics"]) or "—", self.join(x["by"], 4)] for x in rows[: self.rows]], [22, 52, 44, 56]])  # fmt: skip
+        self.chapter(t("Techniques of the Linked Actors and Malware", "Teknik Aktor & Malware Terkait"), blocks)
+        for k in ("lateral movement", "command and control", "credential access", "impact"):
+            if k in steps:
+                self.actions.append(("medium", TACTICS[k][2 + self.i]))
+
+    def reporting(self) -> None:
+        """News and incidents that a source links to the subject."""
+        t = self.t
+        rows = sorted([*self.p.objs("news"), *self.p.objs("incident")], key=lambda o: o.observed_at, reverse=True)
+        if rows:
+            self.chapter(t("Related News and Incidents", "Berita & Insiden Terkait"), [["table", [t("Date", "Tanggal"), t("Title", "Judul"), t("Source", "Sumber")],
+                [[day(o.observed_at, self.lang), o.title[:160], self.names.get(o.source_key, o.source_key)] for o in rows[: self.rows]], [28, 104, 42]]])  # fmt: skip
+
+    def pivots(self, o: Any) -> None:
+        """Other indicators on the same host or of the same malware. A shared family is a lead, not a link."""
+        t, db, value = self.t, self.db, str(getattr(o, "value", ""))
+        host = re.sub(r"^[a-z]+://([^/:?#]+).*$", r"\1", value.lower())
+        rows: list[tuple[Any, str]] = []
+        if value and re.search(r"[a-z]", host) and "." in host and "@" not in host:
+            near = select(Ioc).where(Ioc.value != value, Ioc.value.contains(host, autoescape=True)).order_by(Ioc.last_seen.desc()).limit(self.rows)
+            rows += [(x, t("Same host", "Host yang sama")) for x in db.scalars(near)]
+        elif value and re.fullmatch(r"[\d.]+", host):
+            near = select(Ioc).where(Ioc.value != value, Ioc.value.regexp_match(rf"//{re.escape(host)}[:/]")).order_by(Ioc.last_seen.desc()).limit(self.rows)
+            rows += [(x, t("Same address", "Alamat yang sama")) for x in db.scalars(near)]
+        if family := getattr(o, "malware", ""):
+            seen = {x.id for x, _w in rows}
+            same = select(Ioc).where(Ioc.malware == family, Ioc.value != value).order_by(Ioc.last_seen.desc()).limit(self.rows)
+            rows += [(x, t(f"Same malware: {family}", f"Malware sama: {family}")) for x in db.scalars(same) if x.id not in seen]
+        if rows:
+            self.chapter(t("Pivot: Other Indicators to Check", "Pivot: Indikator Lain yang Perlu Dicek"), [
+                ["p", t("Indicators on the same host or of the same malware family. A shared family is a lead for the search, not proof that they belong to one attack.", "Indikator di host yang sama atau dari keluarga malware yang sama. Kesamaan keluarga adalah petunjuk pencarian, bukan bukti bahwa semuanya berasal dari satu serangan.")],
+                ["table", [t("Indicator", "Indikator"), t("Type", "Tipe"), t("Why listed", "Alasan"), t("Last seen", "Terakhir terlihat")],
+                 [[x.value[:140], IOC_TYPES.get(x.ioc_type, x.ioc_type.upper()), why, day(x.last_seen, self.lang)] for x, why in rows[: self.rows]], [78, 20, 46, 30]]])  # fmt: skip
 
     # ------------------------------------------------------------------- by kind
     def assessment(self) -> tuple[str, str]:
@@ -484,8 +570,11 @@ class Writer:
             self.targeting()
         self.actors()
         self.ttp()
+        if not p.techniques:
+            self.inherited()
         self.vulnerabilities()
         self.indicators()
+        self.reporting()
         self.defend()
         kpis = [[str(len(p.techniques)), t("MITRE techniques", "Teknik MITRE")], [str(len(p.objs("malware"))), "Malware / tool"], [str(len(p.objs("vulnerability"))), "CVE"], [num(len(p.iocs), self.lang), "IOC"], [p.since or "—", t("Active since", "Aktif sejak")]]  # fmt: skip
         return [first, second], [[t("Attributed to", "Diatribusikan ke"), who or "—"], [t("Period", "Periode"), span], [t("Severity", "Tingkat keparahan"), tr(c.severity, self.lang, cap=True)]], kpis
@@ -546,6 +635,13 @@ class Writer:
             rows += [[name, loss.get(next((parts[k] for k in keys if k in parts), "N"), t("No loss", "Tidak terdampak"))]
                      for keys, name in ((("C", "VC"), t("Confidentiality", "Kerahasiaan data")), (("I", "VI"), t("Integrity", "Keutuhan data")), (("A", "VA"), t("Availability", "Ketersediaan layanan")))]  # fmt: skip
             blocks += [["h2", t("How It Can Be Attacked", "Cara Celah Ini Diserang")], ["p", t(f"Decoded from the vector {vector}.", f"Dibaca dari vektor {vector}.")], ["table", [t("Aspect", "Aspek"), t("Meaning", "Arti")], rows, [50, 124]]]
+            hurt = [k for k, keys in (("C", ("C", "VC")), ("I", ("I", "VI")), ("A", ("A", "VA"))) if next((parts[x] for x in keys if x in parts), "N") != "N"]
+            named = {"C": t("reads data", "membaca data"), "I": t("changes data or runs code", "mengubah data atau menjalankan kode"), "A": t("stops the service", "menghentikan layanan")}
+            flow = [[t("Reach", "Jangkauan"), labels["AV"][1].get(parts.get("AV", ""), "—")], [t("Requirements", "Syarat"), self.join([labels["PR"][1].get(parts.get("PR", ""), ""), labels["UI"][1].get(parts.get("UI", ""), "") if parts.get("UI", "N") != "N" else ""]) or "—"],
+                    [t("Weakness used", "Celah yang dipakai"), cwe_name(cwes[0]) if cwes else v.cve_id], [t("Result", "Akibat"), self.join([named[k] for k in hurt]) or t("No direct loss", "Tidak ada dampak langsung")]]  # fmt: skip
+            blocks += [["flow", flow, t(f"How an attack on {v.cve_id} proceeds, derived from its CVSS vector", f"Jalannya serangan pada {v.cve_id}, diturunkan dari vektor CVSS")]]
+            if hurt:
+                blocks += [["h2", t("Impact", "Dampak")], ["ul", [LOSS[k][self.i] for k in hurt]]]
         self.chapter(t("Vulnerability Details", "Rincian Kerentanan"), blocks)
         if v.products:
             self.chapter(t("Affected Products and Fixed Versions", "Produk Terdampak & Versi Aman"), [["table", ["Vendor", t("Product", "Produk"), t("Affected versions", "Versi terdampak"), t("Fixed version", "Versi aman")],
@@ -562,10 +658,24 @@ class Writer:
             status += [["p", t("GitHub security advisories for this vulnerability:", "Advisory keamanan GitHub untuk celah ini:")],
                        ["table", ["GHSA", t("Package", "Paket"), t("Vulnerable", "Rentan"), t("Patched", "Diperbaiki")],
                         [[a.ghsa_id, str(x.get("name") or "—"), str(x.get("vulnerable") or x.get("vulnerable_range") or "—"), str(x.get("patched") or "—")] for a in advisories for x in a.packages[:6]][: self.rows], [44, 50, 50, 30]]]  # fmt: skip
+        scores = db.scalars(select(EpssScore).where(EpssScore.cve_id == v.cve_id).order_by(EpssScore.score_date)).all()
+        changes = [e for n, e in enumerate(scores) if n in (0, len(scores) - 1) or abs(e.score - scores[n - 1].score) >= 0.01]
+        if len(changes) > 1:
+            status += [["h2", t("EPSS History", "Riwayat EPSS")], ["p", t("Dates on which the predicted probability of exploitation changed.", "Tanggal saat perkiraan peluang eksploitasi berubah.")],
+                       ["table", [t("Date", "Tanggal"), "EPSS", t("Percentile", "Persentil")], [[day(e.score_date, self.lang), percent(e.score, self.lang), num(round(e.percentile * 100, 1), self.lang)] for e in changes[-12:]], [58, 58, 58]]]  # fmt: skip
         self.chapter(t("Exploitation Status", "Status Eksploitasi"), status)
         self.actors()
         self.campaigns()
+        self.inherited()
         self.indicators()
+        self.reporting()
+        look = [t("Record which systems run the product, their version and whether they are reachable from the internet.", "Catat sistem yang memakai produk ini, versinya, dan apakah terjangkau dari internet.")]
+        if parts.get("AV") == "N":
+            look.append(t("Search web, WAF and application logs of the product for unusual requests and errors, from the publication date on.", "Cari permintaan dan error yang tidak biasa di log web, WAF, dan aplikasi produk ini sejak tanggal publikasi."))
+        look += [t("Look for new processes, files, accounts and scheduled tasks on affected systems, created by the service account of the product.", "Cari proses, berkas, akun, dan scheduled task baru di sistem terdampak yang dibuat oleh akun layanan produk ini."),
+                 t("Review outgoing connections of affected systems to addresses they did not contact before.", "Tinjau koneksi keluar dari sistem terdampak ke alamat yang sebelumnya tidak pernah dihubungi."),
+                 t("After the update, confirm the version with a scan and keep the logs for at least 90 days.", "Setelah pembaruan, pastikan versinya lewat pemindaian dan simpan log setidaknya 90 hari.")]  # fmt: skip
+        self.chapter(t("Detection and Hunting", "Deteksi & Threat Hunting"), [["p", t("General guidance for this kind of vulnerability. It is not a list of traces seen in real attacks.", "Panduan umum untuk jenis kerentanan ini, bukan daftar jejak yang terlihat di serangan nyata.")], ["ul", look]])
         urgent = "critical" if kev else "high" if v.has_exploit or (v.epss_score or 0) >= 0.1 or v.severity in ("critical", "high") else "medium"
         self.actions.append((urgent, t(f"Update to a fixed version: {self.join(fixed, 5)}.", f"Perbarui ke versi aman: {self.join(fixed, 5)}.") if fixed else t("Follow the vendor advisory for a fix or workaround.", "Ikuti advisory vendor untuk perbaikan atau solusi sementara.")))
         self.actions.append(("high", t(f"Search the asset inventory for {products or 'the affected product'} and compare the installed versions.", f"Cari {products or 'produk terdampak'} di inventaris aset dan bandingkan versi yang terpasang.")))
@@ -581,8 +691,7 @@ class Writer:
     def indicator(self) -> tuple[list[str], list[list[str]], list[list[str]]]:
         p, t, o, db = self.p, self.t, self.p.main, self.db
         kind = IOC_TYPES.get(getattr(o, "ioc_type", ""), "") or {"phishing": "Phishing", "victim": t("Leak-site claim", "Klaim leak site"), "incident": t("Incident", "Insiden")}.get(p.kind, tr(p.kind, self.lang, cap=True))
-        names = dict(db.execute(select(IntelligenceSource.key, IntelligenceSource.name)).tuples().all())
-        records = [(names.get(s.source_key, s.source_key), s) for e, x in p.seeds for s in db.scalars(select(SourceRecord).where(SourceRecord.entity_type == e, SourceRecord.entity_id == x.id).limit(20))]
+        records = [(self.names.get(s.source_key, s.source_key), s) for e, x in p.seeds for s in db.scalars(select(SourceRecord).where(SourceRecord.entity_type == e, SourceRecord.entity_id == x.id).limit(20))]
         sources = self.join([n for n, _s in records])
         malware = self.join([*([o.malware] if getattr(o, "malware", "") else []), *(m.name for m in p.objs("malware"))], 6)
         camp = self.join([c.name for c in p.objs("campaign")], 4)
@@ -598,11 +707,22 @@ class Writer:
         if records:
             blocks.append(["table", [t("Source", "Sumber"), t("Record", "Catatan"), t("Last collected", "Terakhir diambil")], [[n, s.external_id[:110], day(s.last_seen, self.lang)] for n, s in records[: self.rows]], [44, 96, 34]])
         self.chapter(t("Indicator Profile", "Profil Indikator"), blocks)
+        family = {_same(o.malware): o.malware} if getattr(o, "malware", "") else {}
+        known = p.objs("malware") or (list(db.scalars(select(Malware).where(func.lower(Malware.name) == o.malware.lower()).limit(1))) if family else [])
+        if known:
+            self.chapter(t("Linked Malware", "Malware Terkait"), [["table", ["Malware", t("Function", "Fungsi"), "Platform"], [[m.name, function_of(m, self.i), ", ".join(m.platforms[:4]) or "—"] for m in known[: self.rows]], [44, 86, 44]],
+                *([["quote", f"{known[0].name}, {self.names.get(known[0].source_key, known[0].source_key)}" + ("" if known[0].description.strip() in self.quotes else t(" (original text)", " (kutipan asli)")), self.quotes.get(known[0].description.strip(), known[0].description.strip())[:900]]] if known[0].description else [])])  # fmt: skip
         self.actors()
         self.campaigns()
+        self.inherited()
+        self.pivots(o)
         p.iocs = p.iocs[: IOC_LIMIT.get(self.detail, 100)]
         if p.iocs:
             self.indicators()
+        self.reporting()
+        if hunt := HUNT.get("URL" if p.kind == "phishing" and str(getattr(o, "value", "")).startswith("http") else "DOMAIN" if p.kind == "phishing" else kind):
+            self.chapter(t("Hunting Guide", "Panduan Threat Hunting"), [["p", t(f"Where to search for {p.name} in your own logs. Cover at least the period since it was first seen.", f"Tempat mencari {p.name} di log Anda. Cakup setidaknya periode sejak pertama kali terlihat.")],
+                ["table", [t("Log source", "Sumber log"), t("What to search", "Yang dicari")], [[h[0], h[1 + self.i]] for h in hunt], [50, 124]]])  # fmt: skip
         self.actions += [("high", t("Search firewall, proxy, DNS, mail and endpoint logs of the last 90 days for this indicator.", "Cari indikator ini di log firewall, proxy, DNS, email, dan endpoint selama 90 hari terakhir.")),
                          ("high" if o.confidence == "high" else "medium", t("Block it with an expiry date, after checking its reputation.", "Blokir dengan tanggal kedaluwarsa, setelah reputasinya diperiksa.")),
                          ("high", t("If an internal device had contact: isolate it, find the responsible process and change the credentials used on it.", "Jika ada perangkat internal yang pernah berhubungan: isolasi, cari proses penyebabnya, dan ganti kredensial yang dipakai di sana."))]  # fmt: skip

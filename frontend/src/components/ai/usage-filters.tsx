@@ -1,5 +1,6 @@
 "use client";
 
+import { ts, t, tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { get, type Query } from "@/lib/api";
 import { human } from "@/lib/format";
@@ -19,9 +20,9 @@ export function UsageFilters({ value: f, onChange }: { value: UsageQuery; onChan
   const same = (v?: string[]) => (v ?? []).map((x) => [x, x] as [string, string]);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Select aria-label="Time range" value={f.range} onChange={(e) => onChange({ ...f, range: e.target.value })}><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="custom">Custom range</option></Select>
-      {f.range === "custom" && <><Input type="date" aria-label="From" className="w-36" max={f.end} value={f.start} onChange={(e) => onChange({ ...f, start: e.target.value })} /><Input type="date" aria-label="To" className="w-36" min={f.start} value={f.end} onChange={(e) => onChange({ ...f, end: e.target.value })} /></>}
-      {pick("provider", "Any provider", same(data?.providers))}{pick("model", "Any model", same(data?.models))}{pick("username", "Any user", same(data?.users))}{pick("feature", "Any feature", (data?.features ?? []).map((x) => [x.key, x.label]))}{pick("status", "Any status", ["success", "failed", "timeout", "blocked"].map((s) => [s, human(s)]))}
+      <Select aria-label={t("Time range")} value={f.range} onChange={(e) => onChange({ ...f, range: e.target.value })}><option value="today">{tx("Today")}</option><option value="7d">{tx("Last 7 days")}</option><option value="30d">{tx("Last 30 days")}</option><option value="90d">{tx("Last 90 days")}</option><option value="custom">{tx("Custom range")}</option></Select>
+      {f.range === "custom" && <><Input type="date" aria-label={t("From")} className="w-36" max={f.end} value={f.start} onChange={(e) => onChange({ ...f, start: e.target.value })} /><Input type="date" aria-label={t("To")} className="w-36" min={f.start} value={f.end} onChange={(e) => onChange({ ...f, end: e.target.value })} /></>}
+      {pick("provider", t("Any provider"), same(data?.providers))}{pick("model", t("Any model"), same(data?.models))}{pick("username", t("Any user"), same(data?.users))}{pick("feature", t("Any feature"), (data?.features ?? []).map((x) => [x.key, ts(x.label)]))}{pick("status", t("Any status"), ["success", "failed", "timeout", "blocked"].map((s) => [s, human(s)]))}
     </div>
   );
 }

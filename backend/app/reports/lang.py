@@ -43,6 +43,8 @@ WORDS = {
     "both indicators use the same host": "Kedua indikator memakai host yang sama",
     "both catalogs use the same name or alias for the entity": "Kedua katalog memakai nama atau alias yang sama",
     "the source lists the tool as used by the group": "Sumber mencantumkan tool ini sebagai milik grup",
+    "the source lists the indicator for this ransomware group": "Sumber mencantumkan indikator ini untuk grup ransomware tersebut",
+    "the source lists the cve as exploited by the group": "Sumber mencantumkan CVE ini sebagai celah yang dieksploitasi grup",
     "cisa kev flags the cve as used in ransomware campaigns": "CISA KEV menandai CVE ini dipakai dalam serangan ransomware",
     # timeline
     "published": "Dipublikasikan", "advisory published": "Advisory terbit", "article published": "Artikel terbit", "leak-site claim": "Klaim leak site",

@@ -36,7 +36,7 @@ export interface Relationship { id: number; direction: "in" | "out"; rel_type: s
 export interface IntelItem { id: number; type: string; title: string; path: string; severity: Severity; confidence: string; observed_at: string; source_key: string; source_url: string; [key: string]: unknown }
 export interface Assessment { id: number; content: string; evidence: Evidence[]; validation: Validation; model: string; created_at: string }
 export interface Guide {
-  summary: string; related_note: string;
+  parts?: string[]; summary: string; related_note: string;
   sections: { title: string; note: string; items: { label: string; text: string }[] }[];
   actions: { priority: Severity; action: string; why: string }[];
   references: { label: string; url: string; note: string }[];

@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tx } from "@/lib/i18n";
 import { ArrowRight, X } from "lucide-react";
 import Link from "next/link";
 import { ago, cn, human, num, SEV } from "@/lib/format";
@@ -11,7 +12,7 @@ export interface Flow {
   a: [number, number]; b: [number, number]; path?: string; items: { title: string; path: string; note: string; at?: string }[];
 }
 export const FLOW_COLOR = { claim: SEV.high, target: "#b98cff" } as const;
-export const FLOW_LABEL = { claim: "Ransomware claims", target: "Actor targeting" } as const;
+export const FLOW_LABEL = { claim: t("Ransomware claims"), target: t("Actor targeting") } as const;
 const HUB_Y = 295;
 
 export interface Hub { name: string; path: string; total: number; p: [number, number] }
@@ -47,7 +48,7 @@ function curve({ a, b, kind }: Flow): { d: string; head: string } {
   };
 }
 export const touches = (f: Flow, code: string) => f.from === code || f.to === code;
-const summary = (f: Flow) => (f.kind === "claim" ? `${f.fromLabel} claims ${num(f.count)} victims in ${f.toLabel}` : `${num(f.count)} actors with suspected origin ${f.fromLabel} target ${f.toLabel}`);
+const summary = (f: Flow) => (f.kind === "claim" ? t("{0} claims {1} victims in {2}", f.fromLabel, num(f.count), f.toLabel) : t("{0} actors with suspected origin {1} target {2}", num(f.count), f.fromLabel, f.toLabel));
 
 export function FlowLayer({ flows, hubs, k, focus, active, onHover, onPick }: { flows: Flow[]; hubs: Hub[]; k: number; focus: string | null; active: string | null; onHover: (key: string | null) => void; onPick: (key: string) => void }) {
   const top = Math.max(...flows.map((f) => f.count), 1);
@@ -68,7 +69,7 @@ export function FlowLayer({ flows, hubs, k, focus, active, onHover, onPick }: { 
       })}
       {flows.some((f) => f.kind === "claim") && hubs.map((h) => (
         <g key={h.name} transform={`translate(${h.p[0]} ${h.p[1]})`} opacity={active && !flows.some((f) => f.key === active && f.fromLabel === h.name && f.kind === "claim") ? 0.35 : 1}>
-          <title>{`${h.name}: ${num(h.total)} located claims in this window. The location of the group is unknown.`}</title>
+          <title>{t("{0}: {1} located claims in this window. The location of the group is unknown.", h.name, num(h.total))}</title>
           <path d="M0 -3.6L3.6 0L0 3.6L-3.6 0Z" fill={FLOW_COLOR.claim} stroke="#fff" strokeWidth={0.5} />
           <text y={13} textAnchor="middle" fontSize={11.5} fill="#d5e6f2" stroke="#020b15" strokeWidth={2.4} paintOrder="stroke">{h.name.length > 14 ? `${h.name.slice(0, 13)}…` : h.name}</text>
         </g>
@@ -78,17 +79,17 @@ export function FlowLayer({ flows, hubs, k, focus, active, onHover, onPick }: { 
 }
 
 const NOTE = {
-  claim: "Claimed on leak sites, not verified. The group's own location is unknown, so its arrow starts outside the map.",
-  target: "From MITRE ATT&CK and MISP Galaxy. The origin is suspected, not proven, and these arrows do not depend on the time range.",
+  claim: t("Claimed on leak sites, not verified. The group's own location is unknown, so its arrow starts outside the map."),
+  target: t("From MITRE ATT&CK and MISP Galaxy. The origin is suspected, not proven, and these arrows do not depend on the time range."),
 } as const;
 
 export function FlowPanel({ flows, active, onPick, onClose, located }: { flows: Flow[]; active: string | null; onPick: (key: string | null) => void; onClose: () => void; located: string }) {
   const one = flows.find((f) => f.key === active);
   return (
-    <aside aria-label="Attack directions" className="absolute inset-y-0 right-0 z-20 flex w-[310px] max-w-full flex-col border-l border-line-2 bg-[#04121ff2] p-3 text-[13px]">
+    <aside aria-label={t("Attack directions")} className="absolute inset-y-0 right-0 z-20 flex w-[310px] max-w-full flex-col border-l border-line-2 bg-[#04121ff2] p-3 text-[13px]">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="flex flex-wrap items-center gap-1.5 font-semibold">{one ? <>{one.fromLabel}<ArrowRight className="size-4" style={{ color: FLOW_COLOR[one.kind] }} aria-label="to" />{one.toLabel}</> : "Attack directions"}</h3>
-        <button type="button" onClick={onClose} aria-label="Close details" className="p-1 text-soft hover:text-ink"><X className="size-4" /></button>
+        <h3 className="flex flex-wrap items-center gap-1.5 font-semibold">{one ? <>{one.fromLabel}<ArrowRight className="size-4" style={{ color: FLOW_COLOR[one.kind] }} aria-label="to" />{one.toLabel}</> : t("Attack directions")}</h3>
+        <button type="button" onClick={onClose} aria-label={t("Close details")} className="p-1 text-soft hover:text-ink"><X className="size-4" /></button>
       </div>
       {one ? (
         <>
@@ -96,7 +97,7 @@ export function FlowPanel({ flows, active, onPick, onClose, located }: { flows: 
           <ul className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto border-t border-line pt-2">
             {one.items.map((x) => <li key={x.path}><Link href={x.path} className="block rounded px-1.5 py-1 hover:bg-panel-2"><span className="block truncate">{x.title}</span><span className="text-[11px] text-dim">{human(x.note)}{x.at && `, ${ago(x.at)}`}</span></Link></li>)}
           </ul>
-          <div className="flex justify-between pt-2 text-xs"><button type="button" className="text-cyan hover:underline" onClick={() => onPick(null)}>All directions</button>{one.path && <Link href={one.path} className="text-cyan hover:underline">Open {one.fromLabel}</Link>}</div>
+          <div className="flex justify-between pt-2 text-xs"><button type="button" className="text-cyan hover:underline" onClick={() => onPick(null)}>{tx("All directions")}</button>{one.path && <Link href={one.path} className="text-cyan hover:underline">{tx("Open {0}", one.fromLabel)}</Link>}</div>
         </>
       ) : (
         <div className="mt-1 min-h-0 flex-1 space-y-2.5 overflow-y-auto">
@@ -107,7 +108,7 @@ export function FlowPanel({ flows, active, onPick, onClose, located }: { flows: 
               <section key={kind}>
                 <h4 className="text-xs font-medium" style={{ color: FLOW_COLOR[kind] }}>{FLOW_LABEL[kind]}</h4>
                 <p className="text-[11px] text-dim">{NOTE[kind]}</p>
-                {rows.length ? <ul>{rows.map((f) => <FlowRow key={f.key} flow={f} onPick={onPick} />)}</ul> : <p className="py-1 text-xs text-soft">None shown for this time range.</p>}
+                {rows.length ? <ul>{rows.map((f) => <FlowRow key={f.key} flow={f} onPick={onPick} />)}</ul> : <p className="py-1 text-xs text-soft">{tx("None shown for this time range.")}</p>}
               </section>
             );
           })}

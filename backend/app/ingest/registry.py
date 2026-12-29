@@ -78,12 +78,13 @@ CATALOG: list[dict[str, Any]] = [
     _src("db_ip", "DB-IP Country Lite", "Geolocation", "geoip",
          "https://download.db-ip.com/free/dbip-country-lite-{month}.csv.gz", 1440,
          "IP to country ranges for the threat map.", "https://db-ip.com/", license_note="CC BY 4.0, IP Geolocation by DB-IP"),
-    _src("ransomware_live", "ransomware.live", "Ransomware", "ransomware_live", "https://api.ransomware.live/v2", 30,
-         "Ransomware groups and leak-site claims. Claims stay unverified until corroborated.",
-         "https://www.ransomware.live/"),
+    _src("ransomware_live", "ransomware.live", "Ransomware", "ransomware_live", threats.RL, 30,
+         "Ransomware groups and leak-site claims. Claims stay unverified until corroborated. With an API key, API Pro is "
+         "used: it adds indicators, exploited CVEs and 12 months of history.",
+         "https://www.ransomware.live/", auth="optional"),
     _src("ransomware_live_attacks", "ransomware.live Cyberattacks", "Cyber Attack", "cyberattacks",
-         "https://api.ransomware.live/v2/recentcyberattacks", 60, "Cyberattacks reported by the press.",
-         "https://www.ransomware.live/"),
+         threats.RL_ENDPOINTS["cyberattacks"][0], 60, "Cyberattacks reported by the press. Uses the same API key as ransomware.live.",
+         "https://www.ransomware.live/", auth="optional"),
     _src("hibp", "Have I Been Pwned", "Cyber Attack", "hibp", "https://haveibeenpwned.com/api/v3/breaches", 360,
          "Public catalog of disclosed data breaches.", "https://haveibeenpwned.com/", license_note="CC BY 4.0"),
     _src("cert_pl", "CERT Polska Warning List", "Phishing", "certpl", "https://hole.cert.pl/domains/v2/domains.json", 30,
@@ -137,9 +138,20 @@ def seed_sources(db: Session) -> None:
             db.add(IntelligenceSource(**spec, enabled=not needs_setup,
                                       status="credentials_required" if needs_setup else "never_synced"))  # fmt: skip
         else:
-            for k in ("name", "description", "homepage", "license_note", "category"):
+            for k in ("name", "description", "homepage", "license_note", "category", "auth_required"):
                 setattr(row, k, spec[k])
     db.flush()
+
+
+def key_changed(db: Session, source: IntelligenceSource) -> None:
+    """ransomware.live has a public API and one for keys. One key serves both of its sources, at the matching address."""
+    if source.is_custom or source.kind not in threats.RL_ENDPOINTS:
+        return
+    for row in db.scalars(select(IntelligenceSource).where(IntelligenceSource.kind.in_(threats.RL_ENDPOINTS), IntelligenceSource.is_custom.is_(False))):
+        public, pro = threats.RL_ENDPOINTS[row.kind]
+        if row.endpoint.rstrip("/") in (public, pro):  # an address set by an administrator stays, and gets no key
+            row.api_key_enc = source.api_key_enc
+            row.endpoint = pro if source.api_key_enc else public
 
 
 def missing_setup(source: IntelligenceSource) -> str | None:
@@ -229,7 +241,9 @@ def test_connection(source: IntelligenceSource) -> dict[str, Any]:
         case "vulncheck":
             req |= {"params": {"limit": 1}, "headers": bearer}
         case "ransomware_live":
-            req["url"] = f"{url}/recentvictims"
+            req |= {"url": f"{url}/validate" if key else f"{url}/recentvictims", "headers": threats.rl_headers(key)}
+        case "cyberattacks":
+            req["headers"] = threats.rl_headers(key)
         case "phishtank":
             req["url"] = f"{url}/{key}/online-valid.json"
         case "urlhaus":

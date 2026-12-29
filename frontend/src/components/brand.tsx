@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/format";
 
 export const Mark = ({ className }: { className?: string }) => <img src="/brand/logo-mark.svg" alt="" className={cn("h-9 w-auto", className)} />;
@@ -17,7 +18,7 @@ export function SidebarLogo({ compact }: { compact: boolean }) {
     </span>
   );
 }
-export function Splash({ text = "Loading" }: { text?: string }) {
+export function Splash({ text = t("Loading") }: { text?: string }) {
   return (
     <div className="grid min-h-dvh place-items-center" role="status">
       <div className="text-center">

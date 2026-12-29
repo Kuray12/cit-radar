@@ -1,9 +1,8 @@
-import type { Metadata } from "next";
+"use client";
+
 import { Suspense } from "react";
 import { ModuleList } from "@/components/intel/list";
 import { Gate } from "@/components/shell/me";
-
-export const metadata: Metadata = { title: "Phishing" };
 
 export default function Page() {
   return <Gate perm="intel.read"><Suspense><ModuleList module="phishing" /></Suspense></Gate>;

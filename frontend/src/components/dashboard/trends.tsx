@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { TrendingUp } from "lucide-react";
 import { useState } from "react";
@@ -30,23 +31,23 @@ export function Trends({ range }: { range: Range }) {
   const empty = data && Object.values(data.totals).every((v) => v === 0);
   return (
     <section className="panel flex h-[296px] min-w-0 flex-col px-3.5 pt-2.5 pb-2">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[16px] font-medium whitespace-nowrap"><TrendingUp className="size-6 text-cyan" aria-hidden />Threat Trends</h2>
-        <div role="group" aria-label="Time range" className="flex gap-1">
+      <header className="flex flex-wrap items-center justify-between gap-y-2 gap-2">
+        <h2 className="flex items-center gap-2 text-[16px] font-medium whitespace-nowrap"><TrendingUp className="size-6 text-cyan" aria-hidden />{tx("Threat Trends")}</h2>
+        <div role="group" aria-label={t("Time range")} className="flex gap-1">
           {WINDOWS.map((w) => (
             <button key={w} type="button" aria-pressed={w === win} onClick={() => setWin(w)} className={cn("h-6 rounded-[5px] border px-2 text-[12.5px]", w === win ? "border-teal/60 bg-teal/35 font-semibold text-white" : "border-line-2 text-soft hover:text-ink")}>{w}</button>
           ))}
         </div>
       </header>
       <div className="mt-2 min-h-0 flex-1">
-        {error ? <ErrorNote error={error} retry={() => void refetch()} /> : !data ? <Skeleton className="h-full" /> : empty ? <Empty title="No activity recorded in this window" /> : (
+        {error ? <ErrorNote error={error} retry={() => void refetch()} /> : !data ? <Skeleton className="h-full" /> : empty ? <Empty title={t("No activity recorded in this window")} /> : (
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <AreaChart data={data.points} margin={{ top: 6, right: 6, bottom: 0, left: -14 }}>
               <defs>{SERIES.map((s) => <linearGradient key={s.key} id={`t-${s.key}`} x1="0" y1="0" x2="0" y2="1"><stop stopColor={s.color} stopOpacity={0.28} /><stop offset="1" stopColor={s.color} stopOpacity={0} /></linearGradient>)}</defs>
               <CartesianGrid stroke="#12354c" strokeDasharray="2 3" />
               <XAxis dataKey="t" {...AXIS} minTickGap={34} tickFormatter={(v: string) => (long ? day(v).slice(0, 6) : clock(v))} />
               <YAxis {...AXIS} axisLine={false} allowDecimals={false} tickFormatter={compact} width={52} />
-              <Tooltip {...TOOLTIP} labelFormatter={(v) => `From ${dateTime(String(v))}`} formatter={(v) => num(Number(v))} />
+              <Tooltip {...TOOLTIP} labelFormatter={(v) => t("From {0}", dateTime(String(v)))} formatter={(v) => num(Number(v))} />
               {SERIES.filter((s) => !hidden.includes(s.key)).map((s) => <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} fill={`url(#t-${s.key})`} isAnimationActive={false} />)}
             </AreaChart>
           </ResponsiveContainer>

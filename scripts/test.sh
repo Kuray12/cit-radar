@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../backend"
 pg="${TEST_PG:-postgresql+psycopg://citradar:citradar@127.0.0.1:25440}"
 redis="${TEST_REDIS:-redis://127.0.0.1:26379}"
-jobs="${1:-3}" out="$(mktemp -d)" n=8
+jobs="${1:-3}" out="$(mktemp -d)" n=6  # redis has 16 databases
 python - "$pg" tests/test_*.py <<'PY'
 import sys
 from pathlib import Path

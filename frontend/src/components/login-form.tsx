@@ -1,5 +1,6 @@
 "use client";
 
+import { t, ts, tx } from "@/lib/i18n";
 import { Eye, EyeOff, Loader2, LockKeyhole, LogIn, ShieldCheck, UserRound } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -42,10 +43,10 @@ export function LoginForm() {
       setCsrf(me.csrf_token);
       router.replace(safeNext(params.get("next")));
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Sign-in failed. Try again.";
+      const message = err instanceof ApiError ? err.message : t("Sign-in failed. Try again.");
       if (message === "otp_required") setStep("otp");
-      else if (message === "otp_invalid") { setError("The code is incorrect or was already used."); setOtp(""); }
-      else setError(message);
+      else if (message === "otp_invalid") { setError(t("The code is incorrect or was already used.")); setOtp(""); }
+      else setError(ts(message));
       setBusy(false);
     }
   }
@@ -64,22 +65,22 @@ export function LoginForm() {
           <>
             <div className={box}>
               <UserRound className="size-7 shrink-0" strokeWidth={1.7} aria-hidden />
-              <input className={input} aria-label="Username or Email" placeholder="Username or Email" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
+              <input className={input} aria-label={t("Username or Email")} placeholder={t("Username or Email")} autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
             </div>
             <div className={box}>
               <LockKeyhole className="size-7 shrink-0" strokeWidth={1.7} aria-hidden />
-              <input className={input} aria-label="Password" placeholder="Password" type={show ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-              <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} className="-mr-1 grid size-9 place-items-center rounded text-ink hover:text-cyan">
+              <input className={input} aria-label={t("Password")} placeholder={t("Password")} type={show ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+              <button type="button" onClick={() => setShow(!show)} aria-label={show ? t("Hide password") : t("Show password")} aria-pressed={show} className="-mr-1 grid size-9 place-items-center rounded text-ink hover:text-cyan">
                 {show ? <Eye className="size-6" strokeWidth={1.7} /> : <EyeOff className="size-6" strokeWidth={1.7} />}
               </button>
             </div>
           </>
         ) : (
           <>
-            <p className="text-center text-sm text-soft">Enter the six-digit code from your authenticator app.</p>
+            <p className="text-center text-sm text-soft">{tx("Enter the six-digit code from your authenticator app.")}</p>
             <div className={box}>
               <ShieldCheck className="size-7 shrink-0" strokeWidth={1.7} aria-hidden />
-              <input className={`${input} tracking-[.3em]`} aria-label="Authentication code" placeholder="000000" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
+              <input className={`${input} tracking-[.3em]`} aria-label={t("Authentication code")} placeholder="000000" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
             </div>
           </>
         )}
@@ -88,16 +89,14 @@ export function LoginForm() {
       {step === "password" && (
         <label className="mt-[18px] flex w-fit cursor-pointer items-center gap-3 text-[16px]">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="peer sr-only" />
-          <span className="grid size-[22px] place-items-center rounded-[5px] border-[1.5px] border-[#dbe8f5] text-transparent peer-checked:border-cyan peer-checked:bg-cyan peer-checked:text-[#02131f] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cyan" aria-hidden>✓</span>
-          Remember Me
-        </label>
+          <span className="grid size-[22px] place-items-center rounded-[5px] border-[1.5px] border-[#dbe8f5] text-transparent peer-checked:border-cyan peer-checked:bg-cyan peer-checked:text-[#02131f] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cyan" aria-hidden>✓</span>{tx("Remember Me")}</label>
       )}
       <button type="submit" disabled={busy} className="mt-[22px] flex h-[55px] items-center justify-center gap-3 rounded-[9px] bg-[linear-gradient(90deg,#08d3fb,#06bdf5)] text-[20px] font-medium text-[#05263a] transition hover:brightness-110 disabled:opacity-70">
         {busy ? <Loader2 className="size-6 animate-spin" aria-hidden /> : <LogIn className="size-6" aria-hidden />}
-        {step === "otp" ? "Verify" : "Sign In"}
+        {step === "otp" ? t("Verify") : t("Sign In")}
       </button>
       {error && <p role="alert" className="mt-4 rounded-md border border-critical/40 bg-critical/10 px-3 py-2 text-center text-sm">{error}</p>}
-      {step === "otp" && <button type="button" className="mt-4 text-sm text-soft hover:text-cyan" onClick={() => { setStep("password"); setOtp(""); setError(""); }}>Back to sign-in</button>}
+      {step === "otp" && <button type="button" className="mt-4 text-sm text-soft hover:text-cyan" onClick={() => { setStep("password"); setOtp(""); setError(""); }}>{tx("Back to sign-in")}</button>}
     </form>
   );
 }

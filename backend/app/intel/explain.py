@@ -77,7 +77,7 @@ class Guide:
             self.references.append({"label": label, "url": url, "note": note})
 
     def out(self) -> dict[str, Any]:
-        return {"summary": " ".join(s for s in self.summary if s), "sections": self.sections,
+        return {"summary": " ".join(s for s in self.summary if s), "parts": [s for s in self.summary if s], "sections": self.sections,
                 "actions": sorted(self.actions, key=lambda a: RANK[a["priority"]]), "references": self.references[:60],
                 "related": self.related, "related_note": self.related_note}  # fmt: skip
 
@@ -631,7 +631,7 @@ def _malware(db: Session, g: Guide, m, d: dict) -> None:
 
 def _campaign(db: Session, g: Guide, c, d: dict) -> None:
     kinds = Counter(r["type"] for r in d["relationships"])
-    g.summary.append("A campaign is a series of attacks with a common goal, method or infrastructure in a certain period." + (f" This one was recorded from {_day(c.first_seen)}" if c.first_seen else "") + (f" to {_day(c.last_seen)}." if c.first_seen and c.last_seen else "." if c.first_seen else ""))  # fmt: skip
+    g.summary.append("A campaign is a series of attacks with a common goal, method or infrastructure in a certain period." + (f" This one was recorded from {_day(c.first_seen)} to {_day(c.last_seen)}." if c.first_seen and c.last_seen else f" This one was recorded from {_day(c.first_seen)}." if c.first_seen else ""))  # fmt: skip
     g.section("Scope", [
         ("Actors", _list(dict.fromkeys(r["title"] for r in d["relationships"] if r["type"] == "actor"), 8)), ("Malware and tools", _list(dict.fromkeys(r["title"] for r in d["relationships"] if r["type"] == "malware"), 12)),
         ("Vulnerabilities", _list(dict.fromkeys(r["title"] for r in d["relationships"] if r["type"] == "vulnerability"), 12)), ("Indicators", f"{kinds['ioc']} listed below" if kinds["ioc"] else ""),

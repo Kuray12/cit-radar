@@ -32,6 +32,17 @@
 | Integration, AI Integration | Providers, models per feature, embedding model, retrieval |
 | Account | Password, MFA, notification preferences |
 
+## Language
+
+Each person selects the language of the interface on the sign-in page or in the top bar: English, Indonesian, Simplified
+Chinese, Japanese, Spanish or French. The choice is kept in this browser. Collected texts (news, descriptions of CVEs,
+MITRE weakness texts) stay in the language of their source. The language of a report is a separate choice: English or
+Indonesian.
+
+Dictionaries are in `frontend/public/i18n/`. The English text is the key. `python scripts/i18n.py` lists texts without a
+translation, and a backend test fails when one is missing. For another language, add it to `LANGUAGES` in
+`frontend/src/lib/i18n.ts`, add its locale there, and create the file.
+
 ## Token limits
 
 A limit applies to the whole platform, one user, every user, or a model, for a day, a month or a single request.

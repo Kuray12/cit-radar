@@ -1,5 +1,6 @@
 "use client";
 
+import { t, ts, tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from "d3-force";
 import Link from "next/link";
@@ -29,12 +30,12 @@ export function Graph({ type, id, depth = 2 }: { type: string; id: string | numb
   }, [data]);
   if (error) return <ErrorNote error={error} />;
   if (!data || !layout) return <Skeleton className="h-72" />;
-  if (data.nodes.length < 2) return <Empty title="No relationships with evidence">Relationships are created only when a source links two records. Similar words are not enough.</Empty>;
+  if (data.nodes.length < 2) return <Empty title={t("No relationships with evidence")}>{tx("Relationships are created only when a source links two records. Similar words are not enough.")}</Empty>;
   const edge = data.edges.find((e) => e.id === picked);
   const types = [...new Set(data.nodes.map((n) => n.type))];
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded border border-line bg-bg/60" role="group" aria-label={`Relationship graph with ${data.nodes.length} records`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded border border-line bg-bg/60" role="group" aria-label={t("Relationship graph with {0} records", data.nodes.length)}>
         {data.edges.map((e) => {
           const a = layout.byId.get(e.source), b = layout.byId.get(e.target);
           if (!a || !b) return null;
@@ -53,11 +54,11 @@ export function Graph({ type, id, depth = 2 }: { type: string; id: string | numb
           </Link>
         ))}
       </svg>
-      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-soft">{types.map((t) => <span key={t} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: COLOR[t] }} />{human(t)}</span>)}<span className="text-dim">Select a line to see its evidence. Dashed lines have low confidence.{data.truncated && " The graph is limited to 90 records."}</span></p>
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-soft">{types.map((t) => <span key={t} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: COLOR[t] }} />{human(t)}</span>)}<span className="text-dim">{tx("Select a line to see its evidence. Dashed lines have low confidence.")}{data.truncated && ` ${t("The graph is limited to 90 records.")}`}</span></p>
       {edge && (
         <div className="mt-3 rounded border border-line-2 p-3 text-[13px]">
-          <p className="font-medium">{layout.byId.get(edge.source)?.title} {human(edge.rel_type).toLowerCase()} {layout.byId.get(edge.target)?.title} <StatusBadge value={edge.confidence} label={`${human(edge.confidence)} confidence`} /></p>
-          <p className="mt-1 text-soft">{edge.basis}</p>
+          <p className="font-medium">{layout.byId.get(edge.source)?.title} {human(edge.rel_type).toLowerCase()} {layout.byId.get(edge.target)?.title} <StatusBadge value={edge.confidence} label={t("{0} confidence", human(edge.confidence))} /></p>
+          <p className="mt-1 text-soft">{ts(edge.basis)}</p>
           <EvidenceItems items={edge.evidence} />
         </div>
       )}
@@ -66,5 +67,5 @@ export function Graph({ type, id, depth = 2 }: { type: string; id: string | numb
 }
 
 export function EvidenceItems({ items }: { items: { source: string; url: string; excerpt: string }[] }) {
-  return <ul className="mt-1.5 space-y-1 text-xs text-soft">{items.map((e, i) => <li key={i}><span className="text-dim">{human(e.source)}: </span>{e.excerpt} {safeUrl(e.url) && <ExtLink href={safeUrl(e.url)}>Source</ExtLink>}</li>)}</ul>;
+  return <ul className="mt-1.5 space-y-1 text-xs text-soft">{items.map((e, i) => <li key={i}><span className="text-dim">{human(e.source)}: </span>{e.excerpt} {safeUrl(e.url) && <ExtLink href={safeUrl(e.url)}>{tx("Source")}</ExtLink>}</li>)}</ul>;
 }

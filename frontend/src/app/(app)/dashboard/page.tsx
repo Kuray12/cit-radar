@@ -1,5 +1,6 @@
 "use client";
 
+import { tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { AssistantPanel } from "@/components/assistant/panel";
 import { BottomRow } from "@/components/dashboard/bottom";
@@ -21,7 +22,7 @@ function View() {
   const { data, error, refetch } = useQuery({ queryKey: ["dashboard", query], queryFn: () => get<Dashboard>("/dashboard", query), placeholderData: (p) => p });
   return (
     <div className="space-y-3">
-      <h1 className="sr-only">Dashboard</h1>
+      <h1 className="sr-only">{tx("Dashboard")}</h1>
       <DashboardControls className="justify-end 2xl:hidden" />
       {error && <ErrorNote error={error} retry={() => void refetch()} />}
       <KpiRow data={data} />

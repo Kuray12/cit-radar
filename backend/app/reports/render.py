@@ -90,6 +90,8 @@ T = {  # English, Indonesian
     "recs": ("Recommendations", "Rekomendasi"), "appendix": ("Technical Appendix", "Lampiran Teknis"),
     "refs": ("References and Evidence", "Referensi dan Bukti"),
     "assess": ("Threat Assessment", "Penilaian Tingkat Ancaman"), "aspect": ("Aspect", "Aspek"), "rating": ("Assessment", "Penilaian"),
+    "deadline": ("Deadline", "Tenggat"), "due_critical": ("24–72 hours", "24–72 jam"), "due_high": ("7 days", "7 hari"), "due_medium": ("30 days", "30 hari"), "due_low": ("Next maintenance", "Pemeliharaan berikutnya"),
+    "plan": ("The deadlines are suggestions by CIT RADAR. Adjust them to the policy and exposure of your organization.", "Tenggat adalah saran CIT RADAR. Sesuaikan dengan kebijakan dan tingkat paparan organisasi Anda."),
     "mitigation": ("Mitigation Recommendations", "Rekomendasi Mitigasi"), "list": ("Finding List", "Daftar Temuan"), "details": ("Finding Details", "Rincian Temuan"),
     "checks": ("Report Validation", "Validasi Laporan"), "check": ("Check", "Pemeriksaan"), "detail": ("Detail", "Keterangan"), "reports": ("External Reports", "Laporan Rujukan"),
     "records": ("Source Records", "Catatan Sumber"), "type": ("Type", "Tipe"), "indicator": ("Indicator", "Indikator"), "context": ("Context", "Konteks"),
@@ -334,7 +336,9 @@ def build_blocks(content: dict[str, Any]) -> list[tuple]:
     if ai["used"]:
         out += [("h1", t["ai"]), ("note", t["ainote"].format(m=ai["model"])), ("md", ai["text"])]
     out.append(("h1", t["mitigation"]))
-    out.append(("table", [t["priority"], t["recs"]], [[("sev", r["priority"]), r["text"] + (f" ({', '.join(r['findings'][:12])})" if not case and r["findings"] else "")] for r in content["recommendations"]], [26, 148])
+    if content["recommendations"]:
+        out.append(("p", t["plan"]))
+    out.append(("table", [t["priority"], t["recs"], t["deadline"]], [[("sev", r["priority"]), r["text"] + (f" ({', '.join(r['findings'][:12])})" if not case and r["findings"] else ""), t.get(f"due_{r['priority']}", "—")] for r in content["recommendations"]], [24, 118, 32])
                if content["recommendations"] else ("p", t["none"]))  # fmt: skip
     if case:
         out += _case_blocks(content, t)

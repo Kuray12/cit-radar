@@ -7,6 +7,7 @@ import ipaddress
 import re
 from datetime import timedelta
 from typing import Any
+from urllib.parse import quote
 
 import feedparser
 from sqlalchemy import select, text
@@ -25,11 +26,38 @@ from app.ingest.base import (
     parse_dt,
     slug,
 )
-from app.models import Ioc, NewsArticle, PhishingIndicator, RansomwareGroup, RansomwareVictim
+from app.intel.relations import RelationBatch
+from app.models import (
+    CyberIncident,
+    Ioc,
+    NewsArticle,
+    PhishingIndicator,
+    RansomwareGroup,
+    RansomwareVictim,
+    Vulnerability,
+)
 from app.net import FetchError
 
 # ----------------------------------------------------------------------- ransomware.live
 RL = "https://api.ransomware.live/v2"
+RL_PRO = "https://api-pro.ransomware.live"  # needs a key, and adds indicators, exploited CVEs and a longer history
+RL_ENDPOINTS = {"ransomware_live": (RL, RL_PRO), "cyberattacks": (f"{RL}/recentcyberattacks", f"{RL_PRO}/press/recent")}
+GROUPS_PER_SYNC = 40  # two requests each, below the limit of 60 a minute together with the lists
+GROUP_REFRESH = timedelta(days=7)
+HISTORY_MONTHS = 12
+
+
+def rl_headers(key: str | None) -> dict[str, str]:
+    return {"X-API-KEY": key, "Accept": "application/json"} if key else {}
+
+
+def rl_rows(body: Any) -> list[dict]:
+    """The public API answers with a list. API Pro wraps it, for example {"victims": [...]}."""
+    if isinstance(body, dict):
+        body = next((body[k] for k in ("victims", "groups", "press", "data", "results") if isinstance(body.get(k), list)), None)
+    if not isinstance(body, list) or not all(isinstance(r, dict) for r in body):
+        raise ConnectorError("ransomware.live returned an unexpected response")
+    return body
 
 
 def _group(ctx: Context, name: str) -> RansomwareGroup:
@@ -44,36 +72,114 @@ def _group(ctx: Context, name: str) -> RansomwareGroup:
     return row
 
 
+def _texts(value: Any) -> set[str]:
+    """All strings in a nested list or object."""
+    if isinstance(value, str):
+        return {clean(value, 120)} - {""}
+    parts = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return {t for p in parts for t in _texts(p)}
+
+
+def _save_group(ctx: Context, g: dict, name: str) -> None:
+    tools = sorted({t for block in g.get("tools") or [] for t in _texts(list(block.values()) if isinstance(block, dict) else block)})
+    ttps = [{"id": t.get("technique_id"), "name": t.get("technique_name"), "tactic": tac.get("tactic_name")}
+            for tac in g.get("ttps") or [] if isinstance(tac, dict) for t in tac.get("techniques") or []]  # fmt: skip
+    desc = clean(g.get("description"))
+    # Leak-site onion addresses are deliberately not stored.
+    ctx.save("ransomware_group", slug(name), {"slug": slug(name)},
+             {"name": name, "description": desc, "tools": tools[:60], "ttps": ttps[:150], "severity": "high",
+              "observed_at": not_future(parse_dt(g.get("added_date") or g.get("firstseen"))),
+              "search_text": f"{name} {g.get('altname') or ''} {' '.join(tools)} {desc}"[:6000]},
+             url=f"https://www.ransomware.live/group/{name}",
+             payload={"name": name, "tools": tools, "ttps": ttps, "description": desc},
+             fill_only=("observed_at",))  # fmt: skip
+
+
+def group_indicators(body: Any) -> list[str]:
+    """Indicator values in the answer of /iocs/{group}, which sorts them by type. Onion addresses are left out."""
+    out: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            hit = next((value[k] for k in ("value", "ioc", "indicator") if isinstance(value.get(k), str)), None)
+            for part in [hit] if hit else value.values():
+                walk(part)
+        elif isinstance(value, list):
+            for part in value:
+                walk(part)
+        elif isinstance(value, str):
+            text = re.sub(r"^hxxp", "http", value.strip(), flags=re.I).replace("[.]", ".")
+            text = re.sub(r"^(\d{1,3}(?:\.\d{1,3}){3}):\d+$", r"\1", text)
+            if text and ".onion" not in text.lower() and ioc_type_of(text) in ("ipv4", "ipv6", "domain", "url", "md5", "sha1", "sha256", "email"):
+                out.append(text)
+
+    walk({k: v for k, v in body.items() if k not in ("client", "group", "description", "url", "permalink")} if isinstance(body, dict) else body)
+    return list(dict.fromkeys(out))[:2000]
+
+
+def _pro_group(ctx: Context, base: str, name: str) -> None:
+    """Profile, exploited CVEs and indicators of one group."""
+    path, url = quote(name, safe=""), f"https://www.ransomware.live/group/{quote(name)}"
+
+    def ask(part: str) -> Any:
+        try:
+            return ctx.get(f"{base}/{part}/{path}", headers=rl_headers(ctx.api_key)).json()
+        except FetchError as exc:
+            if "HTTP 404" in str(exc):  # nothing is recorded about this group
+                return {}
+            raise
+
+    detail = ask("groups")
+    detail = detail.get("group") if isinstance(detail.get("group"), dict) else detail
+    _save_group(ctx, detail, name)
+    ctx.settle()
+    group, batch = _group(ctx, name), RelationBatch(ctx.db)
+    node = ("ransomware_group", group.id)
+    for v in ctx.db.scalars(select(Vulnerability).where(Vulnerability.cve_id.in_(cves_in(*_texts(detail.get("vulnerabilities")))))):
+        batch.add(node, ("vulnerability", v.id), "exploits", "cve_listed_by_source", "medium", source=ctx.key, url=url,
+                  excerpt=f"{v.cve_id} is listed as exploited by {name}")  # fmt: skip
+    found = [i for value in group_indicators(ask("iocs"))
+             if (i := save_ioc(ctx, value, label=f"Used by the ransomware group {name}", tags=["ransomware", name], url=url))]  # fmt: skip
+    ctx.settle()
+    for i in found:
+        batch.add(("ioc", i.id), node, "indicates", "group_indicator", "medium", source=ctx.key, url=url,
+                  excerpt=f"{i.value} is listed as an indicator of {name}")  # fmt: skip
+    batch.flush()
+
+
+def _pro_groups(ctx: Context, base: str) -> None:
+    """Refresh the details of some groups in each run, the most active first, so that a run stays short."""
+    done = dict(ctx.source.cursor.get("groups") or {})
+    due = (now() - GROUP_REFRESH).isoformat()
+    rows = ctx.db.scalars(select(RansomwareGroup.name).order_by(RansomwareGroup.last_seen.desc().nulls_last(), RansomwareGroup.name))
+    for name in [n for n in rows if done.get(slug(n), "") < due][:GROUPS_PER_SYNC]:
+        _pro_group(ctx, base, name)
+        done[slug(name)] = now().isoformat()
+        ctx.source.cursor = {**ctx.source.cursor, "groups": dict(done)}
+        ctx.commit()
+
+
 def sync_ransomware(ctx: Context) -> None:
-    base = ctx.source.endpoint.rstrip("/")
-    for g in ctx.get(f"{base}/groups").json():
-        name = clean(g.get("name"), 120)
-        if not name:
-            continue
-        tools = sorted({t for block in g.get("tools") or [] if isinstance(block, dict)
-                        for names in block.values() if isinstance(names, list) for t in names if isinstance(t, str)})  # fmt: skip
-        ttps = [{"id": t.get("technique_id"), "name": t.get("technique_name"), "tactic": tac.get("tactic_name")}
-                for tac in g.get("ttps") or [] for t in tac.get("techniques") or []]  # fmt: skip
-        desc = clean(g.get("description"))
-        # Leak-site onion addresses are deliberately not stored.
-        ctx.save("ransomware_group", slug(name), {"slug": slug(name)},
-                 {"name": name, "description": desc, "tools": tools[:60], "ttps": ttps[:150], "severity": "high",
-                  "observed_at": not_future(parse_dt(g.get("added_date"))),
-                  "search_text": f"{name} {g.get('altname') or ''} {' '.join(tools)} {desc}"[:6000]},
-                 url=g.get("url") or f"https://www.ransomware.live/group/{name}",
-                 payload={"name": name, "tools": tools, "ttps": ttps, "description": desc},
-                 fill_only=("observed_at",))  # fmt: skip
+    base, headers, pro = ctx.source.endpoint.rstrip("/"), rl_headers(ctx.api_key), bool(ctx.api_key)
+    for g in rl_rows(ctx.get(f"{base}/groups", headers=headers).json()):
+        name = clean(g.get("name") or g.get("group"), 120)
+        if name and pro:
+            _group(ctx, name)  # the list has names only
+        elif name:
+            _save_group(ctx, g, name)
     ctx.commit()
     t = now()
-    urls = [f"{base}/recentvictims"]
-    if ctx.first_sync:
-        prev = t.replace(day=1) - timedelta(days=1)
-        ctx.coverage_from = prev.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        urls = [f"{base}/victims/{prev.year}/{prev.month:02d}", f"{base}/victims/{t.year}/{t.month:02d}"]
-    for url in urls:
-        rows = ctx.get(url).json()
-        if not isinstance(rows, list):
-            raise ConnectorError("ransomware.live returned an unexpected response")
+    # A new key also loads the months before, once.
+    history = pro and not ctx.source.cursor.get("history")
+    asked: list[tuple[str, dict]] = [(f"{base}/victims/recent" if pro else f"{base}/recentvictims", {})]
+    if ctx.first_sync or history:
+        months = [t.replace(day=1, hour=0, minute=0, second=0, microsecond=0)]
+        while len(months) < (HISTORY_MONTHS if pro else 2):
+            months.insert(0, (months[0] - timedelta(days=1)).replace(day=1))
+        ctx.coverage_from = months[0]
+        asked = [(f"{base}/victims/", {"year": m.year, "month": f"{m.month:02d}"}) if pro else (f"{base}/victims/{m.year}/{m.month:02d}", {}) for m in months]
+    for url, params in asked:
+        rows = rl_rows(ctx.get(url, params=params, headers=headers, timeout=90).json())
         ctx.known("victim", [_victim_id(r) for r in rows])
         ctx.preload("victim", "external_id", [_victim_id(r) for r in rows])
         groups: dict[str, RansomwareGroup] = {}
@@ -85,6 +191,16 @@ def sync_ransomware(ctx: Context) -> None:
             groups[slug(r["group"])] = g
             _save_victim(ctx, r, g)
         ctx.commit()
+    if history:
+        ctx.new_ids.pop("victim", None)  # old claims are not news
+        ctx.source.cursor = {**ctx.source.cursor, "history": t.isoformat()}
+    _count_victims(ctx)
+    if pro:
+        ctx.commit()
+        _pro_groups(ctx, base)
+
+
+def _count_victims(ctx: Context) -> None:
     ctx.db.execute(text(
         "UPDATE ransomware_groups g SET victim_count = s.n, first_seen = LEAST(g.first_seen, s.lo), "
         "last_seen = GREATEST(g.last_seen, s.hi) FROM (SELECT group_id, count(*) n, min(observed_at) lo, "
@@ -94,8 +210,16 @@ def sync_ransomware(ctx: Context) -> None:
 _ONION = re.compile(r"(?:https?://)?[a-z2-7]{16,56}\.onion\S*", re.I)
 
 
+def _victim_url(r: dict) -> str:
+    """Page of a claim on ransomware.live. It is the same in both APIs, so changing the API creates no duplicates."""
+    for link in (r.get("permalink"), r.get("url")):
+        if isinstance(link, str) and re.match(r"https?://(?:www\.)?ransomware\.live/", link):
+            return link
+    return f"https://www.ransomware.live/id/{r['id']}" if r.get("id") else ""
+
+
 def _victim_id(r: dict) -> str:
-    return (r.get("url") or f"{r.get('group')}:{r.get('victim')}:{str(r.get('discovered'))[:10]}")[:300]
+    return (_victim_url(r) or f"{r.get('group')}:{r.get('victim')}:{str(r.get('discovered'))[:10]}")[:300]
 
 
 def _press(value: Any) -> list[dict]:
@@ -117,23 +241,23 @@ def _save_victim(ctx: Context, r: dict, g: RansomwareGroup) -> None:
     desc = _ONION.sub("[leak link removed]", clean(r.get("description"), 1500))
     ctx.save(
         "victim", _victim_id(r), {"external_id": _victim_id(r)},
-        {"victim": victim, "group_id": g.id, "domain": host_of(r.get("domain") or ""),
+        {"victim": victim, "group_id": g.id, "domain": host_of(r.get("domain") or r.get("website") or ""),
          "country": country_code(r.get("country")), "sector": "" if sector == "Not Found" else sector,
          "description": desc, "attack_at": parse_dt(r.get("attackdate")), "press": press,
          # A leak-site post is only a claim. Press coverage makes it reported, never verified.
          "verification": "reported" if press else "unconfirmed", "confidence": "medium" if press else "low",
          "severity": "high", "observed_at": not_future(found),
-         "search_text": f"{victim} {g.name} {r.get('domain') or ''} {sector} {desc}"[:4000]},
-        url=r.get("url") or "https://www.ransomware.live/",
-        payload={k: r.get(k) for k in ("victim", "group", "domain", "country", "activity", "discovered",
-                                       "attackdate", "press", "url")},
+         "search_text": f"{victim} {g.name} {r.get('domain') or r.get('website') or ''} {sector} {desc}"[:4000]},
+        url=_victim_url(r) or "https://www.ransomware.live/",
+        payload={"victim": victim, "group": r.get("group"), "domain": r.get("domain") or r.get("website") or "", "press": press,
+                 "url": _victim_url(r), **{k: r.get(k) for k in ("country", "activity", "discovered", "attackdate")}},
         fill_only=("observed_at",),
     )  # fmt: skip
 
 
 def sync_cyberattacks(ctx: Context) -> None:
     """Press-reported cyberattacks collected by ransomware.live."""
-    rows = ctx.get().json()
+    rows = rl_rows(ctx.get(headers=rl_headers(ctx.api_key)).json())
     if ctx.first_sync:
         ctx.coverage_from = min((d for d in (parse_dt(r.get("added")) for r in rows) if d), default=None)
     for r in rows:
@@ -143,11 +267,15 @@ def sync_cyberattacks(ctx: Context) -> None:
             ctx.reject()
             continue
         title, summary = clean(r.get("title") or victim, 400), clean(r.get("summary") or r.get("description"), 2000)
-        ext = r.get("link") or digest([victim, r.get("date")])
+        ext = next((x for x in (r.get("link"), r.get("permalink")) if isinstance(x, str) and "ransomware.live/" in x), None) or digest([victim, r.get("date")])
+        # The two APIs may identify an entry differently. The article and the victim show that it is the same one.
+        if link and (same := ctx.db.scalar(select(CyberIncident.external_id).where(
+                CyberIncident.source_key == ctx.key, CyberIncident.source_url == link, CyberIncident.victim == victim).limit(1))):  # fmt: skip
+            ext = same.removeprefix("rl:")
         ctx.save(
             "incident", ext, {"external_id": f"rl:{ext}"[:300]},
             {"kind": incident_kind(f"{title} {summary}") or "cyberattack", "title": title, "summary": summary,
-             "victim": victim, "domain": host_of(r.get("domain") or ""), "country": country_code(r.get("country")),
+             "victim": victim, "domain": host_of(r.get("domain") or r.get("website") or ""), "country": country_code(r.get("country")),
              "verification": "reported", "confidence": "medium", "severity": "medium",
              "occurred_at": parse_dt(r.get("date")),
              "observed_at": not_future(parse_dt(r.get("added") or r.get("date"))),

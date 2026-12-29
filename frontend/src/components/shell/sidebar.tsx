@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tx } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronsLeft, ChevronsRight, CircleHelp, X, XCircle } from "lucide-react";
 import Link from "next/link";
@@ -36,8 +37,8 @@ function SystemStatus({ compact }: { compact: boolean }) {
   const { data, isError } = useStatus();
   const state = isError ? "down" : data?.status ?? "checking";
   const view = {
-    healthy: [CheckCircle2, "healthy", "System Healthy", "All services operational"], degraded: [AlertTriangle, "medium", "System Degraded", data?.problems.join(", ") ?? ""],
-    down: [XCircle, "critical", "System Problem", data?.problems.join(", ") ?? "The status check failed"], checking: [CircleHelp, "dim", "Checking", "Reading service status"],
+    healthy: [CheckCircle2, "healthy", t("System Healthy"), t("All services operational")], degraded: [AlertTriangle, "medium", t("System Degraded"), data?.problems.join(", ") ?? ""],
+    down: [XCircle, "critical", t("System Problem"), data?.problems.join(", ") ?? t("The status check failed")], checking: [CircleHelp, "dim", t("Checking"), t("Reading service status")],
   } as const;
   const [Icon, color, title, note] = view[state as keyof typeof view] ?? view.checking;
   const c = `var(--color-${color})`;
@@ -64,10 +65,10 @@ export function Sidebar({ compact, onToggle, open, onClose }: { compact: boolean
       {open && <div className="fixed inset-0 z-30 bg-[#00060dcc] lg:hidden" onClick={onClose} aria-hidden />}
       <aside className={cn("fixed inset-y-0 left-0 z-40 flex flex-col border-r border-line bg-[linear-gradient(180deg,#03101c,#020b15)] transition-transform lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full", small ? "w-16" : "w-[216px]")}>
         <div className={cn("flex h-[68px] shrink-0 items-center", small ? "justify-center" : "justify-between pl-3.5")}>
-          <Link href="/dashboard" aria-label="CIT RADAR dashboard" onClick={onClose}><SidebarLogo compact={small} /></Link>
-          {open && <button type="button" onClick={onClose} aria-label="Close menu" className="mr-3 p-1 text-soft lg:hidden"><X className="size-5" /></button>}
+          <Link href="/dashboard" aria-label={t("CIT RADAR dashboard")} onClick={onClose}><SidebarLogo compact={small} /></Link>
+          {open && <button type="button" onClick={onClose} aria-label={t("Close menu")} className="mr-3 p-1 text-soft lg:hidden"><X className="size-5" /></button>}
         </div>
-        <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto pr-2.5 pb-3 pl-0">
+        <nav aria-label={t("Main")} className="min-h-0 flex-1 overflow-y-auto pr-2.5 pb-3 pl-0">
           {NAV.map(({ group, items }) => {
             const visible = items.filter((i) => can(i.perm));
             if (!visible.length) return null;
@@ -94,8 +95,8 @@ export function Sidebar({ compact, onToggle, open, onClose }: { compact: boolean
         </nav>
         <div className="shrink-0 space-y-2 px-3 pb-3">
           <SystemStatus compact={small} />
-          <button type="button" onClick={onToggle} aria-label={small ? "Expand sidebar" : "Collapse sidebar"} className="hidden h-6 w-full items-center justify-center gap-1.5 rounded text-xs text-dim hover:text-ink lg:flex">
-            {small ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" />Collapse</>}
+          <button type="button" onClick={onToggle} aria-label={small ? t("Expand sidebar") : t("Collapse sidebar")} className="hidden h-6 w-full items-center justify-center gap-1.5 rounded text-xs text-dim hover:text-ink lg:flex">
+            {small ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" />{tx("Collapse")}</>}
           </button>
         </div>
       </aside>

@@ -16,10 +16,14 @@ from app.ingest.threats import detect_brand, find_duplicate, incident_kind, ioc_
 from app.ingest.vulns import normalize_nvd
 from app.models import (
     Campaign,
+    CyberIncident,
+    IntelligenceSource,
     IntelRelationship,
     Ioc,
     KevEntry,
     Notification,
+    RansomwareGroup,
+    RansomwareVictim,
     SourceRecord,
     SourceSyncLog,
     Vulnerability,
@@ -249,3 +253,80 @@ def test_masked_key_is_refused_and_pasted_forms_are_accepted(db, opencti, sign_i
     for pasted in ("https://o.example", "https://o.example/", "https://o.example/graphql", "https://o.example/dashboard/profile/me?x=1"):
         assert opencti_url(pasted) == "https://o.example/graphql"
     assert opencti_url("https://o.example/cti/dashboard") == "https://o.example/cti/graphql"
+
+
+# ----------------------------------------------------------------------- ransomware.live, public API and API Pro
+CLAIM = "https://www.ransomware.live/id/QWNtZUBha2lyYQ=="
+
+
+@pytest.fixture
+def ransomware(db, monkeypatch):
+    """Both APIs with the shapes of their documentation. Returns the source and the requests that were made."""
+    rows = [db.scalars(select(IntelligenceSource).where(IntelligenceSource.key == k)).one() for k in ("ransomware_live", "ransomware_live_attacks")]
+    calls, day = [], now().isoformat()
+    base_claim = {"victim": "Acme", "group": "akira", "country": "US", "activity": "Healthcare", "discovered": day, "attackdate": day}
+    public = {"groups": [{"name": "akira", "description": "Active since 2023.", "tools": [], "ttps": []}],
+              "victims": [base_claim | {"url": CLAIM, "domain": "acme.example", "press": None}],
+              "recentcyberattacks": [{"victim": "Beta", "title": "Beta attacked", "date": day, "added": day, "url": "https://news.example/beta", "link": "https://www.ransomware.live/id/beta"}]}
+    pro_claim = base_claim | {"id": "QWNtZUBha2lyYQ==", "permalink": CLAIM, "website": "acme.example", "press": "https://news.example/a", "url": "http://" + "a" * 56 + ".onion/x"}
+    pro = {"groups/akira": {"group": "akira", "description": "Akira encrypts data.", "locations": [{"fqdn": "b" * 56 + ".onion"}],
+                            "tools": [{"Exfiltration": ["Rclone"]}], "vulnerabilities": [{"CVE": "CVE-2026-0001", "CVSS": 9.8}],
+                            "ttps": [{"tactic_name": "Impact", "techniques": [{"technique_id": "T1486", "technique_name": "Data Encrypted for Impact"}]}]},
+           "iocs/akira": {"group": "akira", "iocs": {"ip": ["8.8.4.4:443", "10.0.0.1"], "domain": [{"value": "bad[.]example"}], "md5": ["a" * 32], "tox": ["x"], "url": ["http://" + "c" * 56 + ".onion/"]}},
+           "groups": {"groups": [{"group": "akira", "altname": "", "victims": 1}]}, "victims/": {"victims": [pro_claim]}, "victims/recent": {"victims": [pro_claim]},
+           "press/recent": {"press": [{"victim": "Beta", "title": "Beta attacked", "date": day, "url": "https://news.example/beta"}]}, "validate": {"ok": True}}  # fmt: skip
+
+    def fake(url, **kw):
+        calls.append((url, kw.get("headers") or {}, kw.get("params") or {}))
+        if url.startswith("https://api-pro.ransomware.live/"):
+            assert kw["headers"]["X-API-KEY"] == "pro-key-1"
+            return httpx.Response(200, json=pro[url.removeprefix("https://api-pro.ransomware.live/")])
+        assert "X-API-KEY" not in (kw.get("headers") or {})
+        name = url.rsplit("/v2/")[1].split("/")[0]
+        return httpx.Response(200, json=public["victims" if name == "recentvictims" else name])
+
+    monkeypatch.setattr(base, "fetch", fake)
+    return rows, calls
+
+
+def test_ransomware_live_moves_to_api_pro_with_a_key(db, ransomware, sign_in):
+    (groups, attacks), calls = ransomware
+    db.add(Vulnerability(cve_id="CVE-2026-0001", description="d", severity="critical", published_at=now(), observed_at=now(), source_key="nvd", source_url="https://nvd.nist.gov/", search_text="x"))
+    db.commit()
+    run_sync(db, groups.id)
+    run_sync(db, attacks.id)
+    assert not any("api-pro" in url for url, _h, _p in calls)
+    c = sign_in("administrator")
+    saved = c.patch(f"/sources/{groups.id}", json={"api_key": "pro-key-1"}).json()
+    assert saved["endpoint"] == "https://api-pro.ransomware.live" and "pro-key-1" not in str(saved)
+    db.expire_all()
+    assert attacks.endpoint.endswith("/press/recent") and decrypt(attacks.api_key_enc) == "pro-key-1"
+
+    result = run_sync(db, groups.id)
+    run_sync(db, attacks.id)
+    assert "victim" not in result["new"]  # the history is not announced as news
+    assert len({p["month"] for _u, _h, p in calls if "month" in p}) == 12
+    victim = db.scalars(select(RansomwareVictim)).one()  # one claim in both APIs stays one record
+    assert (victim.verification, victim.domain) == ("reported", "acme.example") and "onion" not in victim.source_url
+    assert db.scalar(select(func.count()).select_from(CyberIncident)) == 1
+    group = db.scalars(select(RansomwareGroup)).one()
+    assert group.tools == ["Rclone"] and group.ttps[0]["id"] == "T1486"
+    assert sorted(db.scalars(select(Ioc.value))) == ["8.8.4.4", "a" * 32, "bad.example"]
+    assert sorted(db.execute(select(IntelRelationship.basis, func.count()).group_by(IntelRelationship.basis)).tuples()) == [
+        ("cve_listed_by_source", 1), ("group_indicator", 3)]  # fmt: skip
+
+    before = len(calls)
+    run_sync(db, groups.id)
+    assert [u.rsplit(".live/")[1] for u, _h, _p in calls[before:]] == ["groups", "victims/recent"]  # details are fresh, history is loaded
+    c.patch(f"/sources/{groups.id}", json={"api_key": ""})
+    db.expire_all()
+    assert groups.endpoint == attacks.endpoint.replace("/recentcyberattacks", "") == "https://api.ransomware.live/v2" and attacks.api_key_enc is None
+
+
+def test_pro_key_is_not_sent_to_a_changed_address(db, ransomware, sign_in):
+    (groups, attacks), _calls = ransomware
+    attacks.endpoint = "https://mirror.example/feed"
+    db.commit()
+    sign_in("administrator").patch(f"/sources/{groups.id}", json={"api_key": "pro-key-1"})
+    db.expire_all()
+    assert attacks.endpoint == "https://mirror.example/feed" and attacks.api_key_enc is None

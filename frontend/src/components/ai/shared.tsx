@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "@/lib/api";
 import type { AiModel, AiSettings, Provider } from "@/lib/types";
@@ -11,4 +12,4 @@ export const useAiSettings = () => useQuery({ queryKey: ["ai-settings"], queryFn
 export const AI_KEYS = ["ai-providers", "ai-models", "ai-settings", "ai-status", "ai-rag", "ai-perf"];
 export const isChat = (m: AiModel) => m.capabilities.includes("chat") || !m.capabilities.includes("embedding");
 export const isEmbedding = (m: AiModel) => m.capabilities.includes("embedding");
-export const billingLabel = (v: string) => (v === "local" ? "Local" : "External API");
+export const billingLabel = (v: string) => (v === "local" ? t("Local") : t("External API"));

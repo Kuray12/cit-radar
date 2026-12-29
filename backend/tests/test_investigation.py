@@ -258,6 +258,36 @@ def test_indonesian_report_is_detailed_and_indonesian(db, net, investigate):
         assert text not in body, text
 
 
+def test_cve_and_indicator_reports_follow_the_links_to_the_attackers(db, net, investigate):
+    net({})
+    steps = [{"id": "T1190", "name": "Exploit Public-Facing Application", "tactic": "initial-access"}, {"id": "T1059", "name": "Scripting", "tactic": "execution"}, {"id": "T1486", "name": "Data Encrypted", "tactic": "impact"}]
+    a = named(db, ThreatActor, "Sidewinder", techniques=[t | {"tactic": t["tactic"].replace("-", " ")} for t in steps])
+    m = named(db, Malware, "Emotet", description="Emotet is a downloader for other malware.")
+    v = Vulnerability(**SRC, cve_id="CVE-2026-1111", description="d", severity="critical", cvss_v3_score=9.8, cvss_v3_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                      products=[{"vendor": "Acme", "product": "Widget", "affected": ["1.0"], "fixed": ["1.1"]}], published_at=now(), search_text="x")
+    iocs = [Ioc(**SRC, ioc_type=k, value=x, malware=w, search_text=x, first_seen=now(), last_seen=now()) for k, x, w in (("domain", "bad.example", "Emotet"), ("url", "http://bad.example/a", ""), ("ipv4", "8.8.4.4", "Emotet"))]
+    db.add_all([v, *iocs])
+    db.flush()
+    link(db, ("actor", a.id), ("vulnerability", v.id), "exploits")
+    link(db, ("actor", a.id), ("malware", m.id))
+    link(db, ("ioc", iocs[0].id), ("malware", m.id), "indicates")
+    db.commit()
+
+    def chapters(subject):
+        r = investigate(subject)
+        assert r.status == "completed", r.error
+        return {c["title"]: str(c["blocks"]) for c in r.content["dossiers"][0]["chapters"]}
+
+    cve = chapters("CVE-2026-1111")
+    assert "T1190" in cve["Teknik Aktor & Malware Terkait"] and "bukan bukti" in cve["Teknik Aktor & Malware Terkait"]
+    assert "Dampak" in cve["Rincian Kerentanan"] and "Deteksi & Threat Hunting" in cve
+    ioc = chapters("bad.example")
+    assert "Sidewinder (memakai Emotet)" in ioc["Teknik Aktor & Malware Terkait"]
+    pivot = ioc["Pivot: Indikator Lain yang Perlu Dicek"]
+    assert "http://bad.example/a" in pivot and "8.8.4.4" in pivot and "bukan bukti" in pivot
+    assert "DNS" in ioc["Panduan Threat Hunting"]
+
+
 def test_every_evidence_basis_has_an_indonesian_text():
     assert not [v for v in BASES.values() if tr(v, "id") == v]
 

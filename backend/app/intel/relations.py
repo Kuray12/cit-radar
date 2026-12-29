@@ -24,6 +24,8 @@ BASES: dict[str, str] = {
     "same_host": "Both indicators use the same host",
     "identical_name": "Both catalogs use the same name or alias for the entity",
     "tool_listed_by_source": "The source lists the tool as used by the group",
+    "group_indicator": "The source lists the indicator for this ransomware group",
+    "cve_listed_by_source": "The source lists the CVE as exploited by the group",
     "kev_ransomware_flag": "CISA KEV flags the CVE as used in ransomware campaigns",
 }
 _ORDER = "(CASE {0} WHEN 'high' THEN 2 WHEN 'medium' THEN 1 ELSE 0 END)"

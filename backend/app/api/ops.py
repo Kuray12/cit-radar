@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db, now, redis_client
 from app.ingest.base import ConnectorError, slug
 from app.ingest.lookup import plan
-from app.ingest.registry import CUSTOM_KINDS, missing_setup, test_connection
+from app.ingest.registry import CUSTOM_KINDS, key_changed, missing_setup, test_connection
 from app.models import (
     AiProvider,
     IntelligenceSource,
@@ -147,6 +147,7 @@ def update_source(source_id: int, body: SourcePatch, request: Request, p: Princi
         changed.append("endpoint")
     if body.api_key is not None:
         s.api_key_enc = encrypt(key_value) if (key_value := _key(body.api_key)) else None
+        key_changed(db, s)
         changed.append("api_key")
     if body.poll_minutes is not None:
         s.poll_minutes = body.poll_minutes

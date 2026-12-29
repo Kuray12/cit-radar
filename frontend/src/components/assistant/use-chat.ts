@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { get, stream } from "@/lib/api";
@@ -30,7 +31,7 @@ export function useChat() {
         if (event === "error") { answered = true; setError((data as { message: string }).message); }
         if (event === "answer") { answered = true; setMessages((m) => [...m, data as ChatMessage]); }
       });
-      if (!answered) setError("The connection ended before the answer was complete.");
+      if (!answered) setError(t("The connection ended before the answer was complete."));
     } catch (e) {
       setError((e as Error).message);
     }
