@@ -55,9 +55,30 @@ def job_correlate(db, _payload: dict) -> dict:
     from app.ai.rag import embedding_configured
 
     result = run_correlation(db)
+    enqueue(db, "match_assets", dedupe="match_assets", priority=5)
+    db.commit()
     if embedding_configured(db):
         enqueue(db, "embed", dedupe="embed", priority=8)
         db.commit()
+    return result
+
+
+def job_match_assets(db, payload: dict) -> dict:
+    from app.intel.assets import match, missing_history
+
+    result = match(db, payload.get("asset_id"))
+    for p in missing_history(db):
+        enqueue(db, "asset_history", {"product": p}, dedupe=f"asset_history:{p['key']}"[:200], priority=2)
+    db.commit()
+    return result
+
+
+def job_asset_history(db, payload: dict) -> dict:
+    from app.intel.assets import load_history
+
+    result = load_history(db, payload["product"])
+    enqueue(db, "match_assets", dedupe="match_assets", priority=2)
+    db.commit()
     return result
 
 
@@ -108,6 +129,7 @@ def job_retention(db, _payload: dict) -> dict:
 HANDLERS = {
     "sync_source": job_sync_source, "correlate": job_correlate, "embed": job_embed, "report": job_report,
     "ai_health": job_ai_health, "summarize_news": job_summarize_news, "retention": job_retention,
+    "match_assets": job_match_assets, "asset_history": job_asset_history,
 }  # fmt: skip
 
 

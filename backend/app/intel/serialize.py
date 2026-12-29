@@ -57,7 +57,7 @@ def row(etype: str, obj, *, heavy: bool = False) -> dict[str, Any]:
         out["cvss_score"] = obj.cvss_v3_score or obj.cvss_v4_score
         out["description"] = obj.description if heavy else obj.description[:280]
         if not heavy:
-            out["products"] = obj.products[:3]
+            out["products"] = [p | {"affected": p.get("affected", [])[:8], "fixed": p.get("fixed", [])[:8]} for p in obj.products[:3]]
     elif etype == "victim":
         out["group_name"] = obj.group.name
     elif etype in ("actor", "campaign", "malware", "ransomware_group", "incident") and not heavy:

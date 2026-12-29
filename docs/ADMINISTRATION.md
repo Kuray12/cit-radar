@@ -16,6 +16,27 @@ Each user turns on MFA under **Account**. **Settings, Security** can require it 
 
 Lost access: `docker compose exec api python -m app.cli reset-password <username>` prints a new one-time password.
 
+## Customer assets
+
+**Assets → Customers & Assets** holds your customers and what they run. An asset has a name, an optional model and a version.
+**Assets → Asset Alerts** lists the intelligence that concerns them; the menu shows how many alerts are new.
+
+- **Product.** The product is recognised from the name and model ("FortiGate 100F" runs FortiOS). The form shows the result;
+  use *Change* to pick another product. Without a product no CVE can be compared.
+- **Affected.** A CVE record states a version range that contains the version of the asset. Threat actors, campaigns, ransomware groups,
+  incidents and news follow when stored evidence links them to such a CVE.
+- **Needs check.** The range cannot be compared with the version (shown for exploited or recent CVEs only), or a report of the last
+  90 days names the product without a CVE. These never send a notification.
+- **Named as victim.** A ransomware claim or incident carries the customer's name. Legal forms such as PT and Tbk are ignored. It is a claim, not proof.
+- **Versions.** Enter the complete version. Windows needs the build number, for example 10.0.17763.6414.
+- **Older CVEs.** Scheduled synchronization keeps recent CVEs and the KEV catalog. For every product of an asset, the full CVE history is
+  loaded from NVD once. Only the product name is sent, never the customer or the version.
+- **When it runs.** After an asset or customer is saved and after each correlation run. When an updated version is no longer affected, its
+  alerts close by themselves. An alert that a person resolved stays resolved.
+- **Permissions.** `assets.read` and `assets.manage`. Viewers have neither by default.
+
+A missing alert is not proof that an asset is safe: a source can be late or leave versions out.
+
 ## Daily checks
 
 **System Health** runs a real check for each component and shows CPU, memory, storage, the job queue and failed jobs.

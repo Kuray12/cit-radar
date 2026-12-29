@@ -10,6 +10,7 @@ import { dec, dateTime, day, defang, human, num, pct, safeUrl } from "@/lib/form
 import type { IntelDetail, Relationship } from "@/lib/types";
 import { EvidenceList } from "../assistant/message";
 import { useToast } from "../providers";
+import { AffectedAssets } from "../assets/alert-parts";
 import { ScreenshotPanel } from "./screenshot";
 import { useMe } from "../shell/me";
 import { Badge, Button, buttonClass, DataTable, Empty, ErrorNote, ExtLink, KV, Loading, Panel, SeverityBadge, StatusBadge, TextLink } from "../ui";
@@ -68,7 +69,7 @@ function VulnerabilityExtra({ d }: { d: IntelDetail }) {
       {kev && <Panel title={t("CISA Known Exploited Vulnerabilities")}><KV items={[[t("Name"), str(kev.name)], [t("Added"), day(str(kev.date_added))], [t("Due date"), kev.due_date ? day(str(kev.due_date)) : null], [t("Used by ransomware"), kev.known_ransomware ? t("Known") : t("Not known")], [t("Required action"), str(kev.required_action)]]} /></Panel>}
       <Panel title={t("Affected products")}>
         {!rows(d.products).length ? <p className="text-[13px] text-soft">{tx("The source lists no products yet.")}</p> : (
-          <div className="max-h-80 overflow-y-auto"><DataTable rows={rows(d.products)} rowKey={(r) => JSON.stringify(r)} columns={[{ key: "v", head: t("Vendor"), cell: (r) => human(str(r.vendor)) }, { key: "p", head: t("Product"), cell: (r) => human(str(r.product)) }, { key: "a", head: t("Affected versions"), cell: (r) => strings(r.affected).join("; ") || "—" }, { key: "f", head: t("Patched version"), cell: (r) => strings(r.fixed).join("; ") || "—" }]} /></div>
+          <div className="max-h-80 overflow-y-auto"><DataTable rows={rows(d.products)} rowKey={(r) => JSON.stringify(r)} columns={[{ key: "v", head: t("Vendor"), cell: (r) => human(str(r.vendor)) }, { key: "p", head: t("Product"), cell: (r) => human(str(r.product)) }, { key: "a", head: t("Affected versions"), cell: (r) => strings(r.affected).slice(0, 40).join("; ") + (strings(r.affected).length > 40 ? "; …" : "") || "—" }, { key: "f", head: t("Patched version"), cell: (r) => strings(r.fixed).join("; ") || "—" }]} /></div>
         )}
       </Panel>
       {exploits.length > 0 && <Panel title={t("Exploit references")}><p className="mb-2 text-xs text-dim">{tx("Listed in Exploit-DB. CIT RADAR stores the reference only, never the exploit code.")}</p><DataTable rows={exploits} rowKey={(r) => str(r.edb_id)} columns={[{ key: "id", head: "EDB", cell: (r) => <ExtLink href={safeUrl(r.url)}>{str(r.edb_id)}</ExtLink> }, { key: "t", head: t("Title"), cell: (r) => str(r.title) }, { key: "p", head: t("Platform"), cell: (r) => str(r.platform) }, { key: "v", head: t("Verified"), cell: (r) => (r.verified ? t("Yes") : t("No")) }, { key: "d", head: t("Published"), cell: (r) => day(str(r.published)) }]} /></Panel>}
@@ -128,6 +129,7 @@ export function DetailView({ module, ident }: { module: string; ident: string })
         <div className="min-w-0 space-y-3">
           <Overview guide={d.guide} source={d.source_records[0]?.source_name ?? human(d.source_key)} text={str(d.description || d.summary)} />
           {d.type === "victim" && str(d.screenshot) && <ScreenshotPanel id={d.id} name={d.title} />}
+          {can("assets.read") && <AffectedAssets type={d.type} id={d.id} />}
           <Actions guide={d.guide} />
           <Sections guide={d.guide} />
           {d.assessments.map((a) => <Panel key={a.id} title={t("AI assessment")} action={<span className="text-xs text-dim">{a.model}, {dateTime(a.created_at)}</span>}><p className="text-[13.5px] whitespace-pre-wrap">{a.content}</p>{a.validation.unsupported_identifiers.length > 0 && <p className="mt-2 text-xs text-medium">{tx("Not found in the evidence: {0}", a.validation.unsupported_identifiers.join(", "))}</p>}<details className="mt-2 text-[13px] text-soft"><summary className="cursor-pointer">{tx("Evidence ({0})", a.evidence.length)}</summary><EvidenceList items={a.evidence} scope={`a${a.id}`} /></details></Panel>)}

@@ -6,9 +6,9 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronsLeft, ChevronsRight, 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { get } from "@/lib/api";
-import { cn } from "@/lib/format";
+import { cn, compact as short, num } from "@/lib/format";
 import { useStored } from "@/lib/stored";
-import type { Health } from "@/lib/types";
+import type { AlertSummary, Health } from "@/lib/types";
 import { SidebarLogo } from "../brand";
 import { Tip } from "../ui";
 import { useMe } from "./me";
@@ -16,20 +16,27 @@ import { NAV, type NavItem } from "./nav";
 
 const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Pick<Health, "status" | "problems" | "resources" | "checked_at">>("/system/status"), refetchInterval: 30_000 });
 
+const useAssetAlerts = (enabled: boolean) => useQuery({ queryKey: ["asset-alerts", "summary"], queryFn: () => get<AlertSummary>("/asset-alerts/summary"), refetchInterval: 60_000, enabled });
+
 function Item({ item, active, compact, onNavigate }: { item: NavItem; active: boolean; compact: boolean; onNavigate: () => void }) {
   const Icon = item.icon;
+  const open = useAssetAlerts(item.count === "assets").data?.open ?? 0;
+  const label = item.count && open ? `${item.label} (${num(open)})` : item.label;
   const main = item.href === "/dashboard";
   const link = (
-    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} aria-label={compact ? item.label : undefined}
+    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} aria-label={compact || (item.count && open) ? label : undefined}
       className={cn("relative flex items-center rounded-md text-[13px] transition-colors", compact ? "h-8 justify-center" : main ? "h-9 gap-3.5 pl-7 text-[14.5px]" : "h-[25px] gap-4 pl-[30px]",
         active ? "bg-[linear-gradient(90deg,#0b7c8f66,#0b5b6b40)] font-medium text-cyan" : "text-[#b5cbdc] hover:bg-panel-2 hover:text-ink")}>
       {active && <span className="absolute inset-y-0 left-0 w-[3px] rounded-r bg-cyan shadow-[0_0_10px_#12e2f5]" aria-hidden />}
       <Icon className={cn("shrink-0", main ? "size-[19px]" : "size-4")} aria-hidden />
       {!compact && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
       {!compact && item.badge && <span className="mr-3 rounded-full bg-cyan/25 px-1.5 text-[10px] font-semibold text-cyan" aria-hidden>AI</span>}
+      {item.count && open > 0 && (compact
+        ? <span className="absolute top-1 right-2 size-2 rounded-full bg-critical" aria-hidden />
+        : <span className="mr-3 rounded-full bg-critical px-1.5 text-[10px] font-semibold text-white tabular-nums" aria-hidden>{short(open)}</span>)}
     </Link>
   );
-  return compact ? <Tip text={item.label}>{link}</Tip> : link;
+  return compact ? <Tip text={label}>{link}</Tip> : link;
 }
 
 function SystemStatus({ compact }: { compact: boolean }) {
@@ -73,7 +80,7 @@ export function Sidebar({ compact, onToggle, open, onClose }: { compact: boolean
             const visible = items.filter((i) => can(i.perm));
             if (!visible.length) return null;
             const shut = !!group && !small && closed.includes(group);
-            const isActive = (i: NavItem) => path === i.href || path.startsWith(`${i.href}/`);
+            const isActive = (i: NavItem) => path === i.href || (path.startsWith(`${i.href}/`) && !items.some((o) => o !== i && o.href.startsWith(i.href) && path.startsWith(o.href)));
             // A closed group still shows the page the user is on.
             const rows = shut ? visible.filter(isActive) : visible;
             const id = `nav-${(group ?? "main").toLowerCase().replace(/\W+/g, "-")}`;

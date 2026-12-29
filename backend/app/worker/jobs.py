@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import now
 from app.models import Job
 
-EXCLUSIVE = ("sync_source", "correlate", "retention")
+EXCLUSIVE = ("sync_source", "correlate", "retention", "asset_history")
 STALE_AFTER = timedelta(minutes=5)  # a running job heartbeats every 20 seconds
 
 

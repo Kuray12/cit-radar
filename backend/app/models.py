@@ -739,6 +739,58 @@ class NotificationRead(Base):
     read_at: Mapped[datetime] = created()
 
 
+# --------------------------------------------------------------------------- customer assets
+class Customer(Base):
+    __tablename__ = "customers"
+    id: Mapped[int] = pk()
+    name: Mapped[str]
+    note: Mapped[str] = mapped_column(default="", server_default="")
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (Index("uq_customers_name", text("lower(name)"), unique=True),)
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    id: Mapped[int] = pk()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str]
+    model: Mapped[str] = mapped_column(default="", server_default="")
+    version: Mapped[str]
+    products: Mapped[list[Any]] = jlist()  # [{key, vendor, product}] whose CVE records are compared with the version
+    auto: Mapped[bool] = mapped_column(default=True, server_default=text("true"))  # products follow from the name
+    version_note: Mapped[str] = mapped_column(String(16), default="", server_default="")  # general | scheme
+    scanned_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class AssetAlert(Base):
+    """One intelligence record that matters to one asset, or to a customer as a whole when asset_id is empty."""
+
+    __tablename__ = "asset_alerts"
+    id: Mapped[int] = pk()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    item_type: Mapped[str] = mapped_column(String(24))
+    item_id: Mapped[int] = mapped_column(BigInteger)
+    title: Mapped[str]
+    state: Mapped[str] = mapped_column(String(12))  # affected | check | mention | claim
+    severity: Mapped[str] = mapped_column(String(16), default="unrated")
+    is_kev: Mapped[bool] = mapped_column(default=False)
+    detail: Mapped[dict[str, Any]] = jdict()  # why, product, range, fixed versions, CVEs that connect the record
+    status: Mapped[str] = mapped_column(String(16), default="open", server_default="open")  # open | acknowledged | resolved
+    auto_closed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    handled_at: Mapped[datetime | None]
+    observed_at: Mapped[datetime]
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("customer_id", "asset_id", "item_type", "item_id", postgresql_nulls_not_distinct=True),
+        Index("ix_asset_alerts_item", "item_type", "item_id"),
+        Index("ix_asset_alerts_status", "status", "state"),
+    )
+
+
 INTEL_MODELS: dict[str, type] = {
     "vulnerability": Vulnerability,
     "advisory": SecurityAdvisory,

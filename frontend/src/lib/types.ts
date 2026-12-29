@@ -111,3 +111,18 @@ export interface Performance extends PerfShape { models: (PerfShape & { provider
 export interface Health { status: string; problems: string[]; components: { name: string; status: string; detail: string; checked_at: string }[]; resources: { cpu_pct: number; memory_pct: number; storage_pct: number }; queue: { queued: number; running: number; failed_24h: number }; checked_at: string }
 export interface Note { id: number; category: string; severity: Severity; title: string; body: string; link: string; created_at: string; read: boolean }
 export interface GraphData { nodes: { id: string; type: string; entity_id: number; title: string; path: string; severity: Severity; level: number }[]; edges: { id: number; source: string; target: string; rel_type: string; confidence: string; basis: string; evidence: EvidenceLink[] }[]; truncated: boolean }
+
+export interface AlertCounts { affected: number; check: number; critical: number; kev: number }
+export interface Customer { id: number; name: string; note: string; assets: number; alerts: AlertCounts }
+export interface AssetProduct { key: string; vendor: string; product: string; cves?: number }
+export interface Asset {
+  id: number; customer_id: number; name: string; model: string; version: string; products: AssetProduct[]; auto: boolean; version_note: string;
+  scanned_at: string | null; alerts: AlertCounts; history_pending: boolean;
+}
+export interface AssetAlert {
+  id: number; customer_id: number; customer: string; asset_id: number | null; asset: string | null; model: string | null; version: string | null; type: string; title: string; path: string;
+  state: "affected" | "check" | "mention" | "claim"; severity: Severity; is_kev: boolean; status: "open" | "acknowledged" | "resolved"; auto_closed: boolean;
+  handled_by: string | null; handled_at: string | null; observed_at: string; created_at: string;
+  detail: { why: string; product?: string; range?: string; fixed?: string[]; cvss?: number | null; epss?: number | null; exploit?: boolean; cves?: string[]; relation?: string; text?: string; victim?: string; verification?: string };
+}
+export interface AlertSummary { open: number; active: number; critical: number; kev: number; check: number; assets: number }

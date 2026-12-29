@@ -12,6 +12,7 @@ CATEGORIES: dict[str, str] = {
     "ransomware": "New ransomware disclosures",
     "phishing": "Critical phishing campaigns",
     "incident": "Significant cyber incidents",
+    "asset": "Customer assets at risk",
     "source_failure": "Source integration failures",
     "ai_tokens": "AI token threshold alerts",
     "report_failure": "Failed reports",
@@ -29,5 +30,5 @@ def notify(
     stmt = insert(Notification).values(
         category=category, severity=severity, title=title[:300], body=body[:1000], link=link,
         dedupe_key=dedupe[:200], permission=permission,
-    ).on_conflict_do_nothing(index_elements=["dedupe_key"])  # fmt: skip
-    return db.execute(stmt).rowcount == 1
+    ).on_conflict_do_nothing(index_elements=["dedupe_key"]).returning(Notification.id)  # fmt: skip
+    return db.scalar(stmt) is not None

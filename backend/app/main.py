@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import ai, auth, intel, ops
+from app.api import ai, assets, auth, intel, ops
 from app.config import APP_NAME, TAGLINE, VERSION, get_settings
 from app.db import redis_client, session_scope
 from app.logs import setup_logging
@@ -76,7 +76,7 @@ def ready():
 
 
 api = APIRouter(prefix="/api/v1")
-for module in (auth, intel, ops, ai):
+for module in (auth, intel, assets, ops, ai):
     api.include_router(module.router)
 
 

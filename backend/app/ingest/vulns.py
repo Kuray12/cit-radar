@@ -28,30 +28,40 @@ def _metric(metrics: dict, *names: str) -> dict:
     return {}
 
 
+MAX_RANGES = 500  # Cisco lists every affected release, and a version missing here would look safe
+_HASH = re.compile(r"[0-9a-f]{12}")
+
+
 def _affected_products(cve: dict) -> list[dict]:
     """Affected products from CNA data, or from CPE configurations for older records."""
     out: dict[tuple, dict] = {}
 
-    def add(vendor, product, affected, fixed):
+    def add(vendor, product, affected, fixed, safe=()):
         vendor, product = clean(vendor, 120), clean(product, 160)
         if not product or product == "n/a":
             return
         row = out.setdefault((vendor.lower(), product.lower()),
                              {"vendor": vendor, "product": product, "affected": [], "fixed": []})  # fmt: skip
-        if affected and affected not in row["affected"] and len(row["affected"]) < 20:
+        if affected and affected not in row["affected"] and len(row["affected"]) < MAX_RANGES:
             row["affected"].append(affected)
         if fixed and fixed not in row["fixed"] and len(row["fixed"]) < 20:
             row["fixed"].append(fixed)
+        if safe:
+            row["unaffected"] = list(dict.fromkeys([*row.get("unaffected", []), *safe]))[:40]
 
     for block in cve.get("affected") or []:
         for item in block.get("affectedData") or []:
+            # "Affected by default": the list then names the safe versions, and without them the entry is misleading.
+            safe = [clean(f"{v.get('version', '')} {'<' if v.get('lessThan') else '≤'} {v.get('lessThan') or v['lessThanOrEqual']}", 120)
+                    for v in item.get("versions") or [] if v.get("status") == "unaffected" and (v.get("lessThan") or v.get("lessThanOrEqual"))
+                    and not _HASH.search(v.get("version", ""))] if item.get("defaultStatus") == "affected" else []  # fmt: skip
             for v in item.get("versions") or [{}]:
                 if v.get("status", item.get("defaultStatus")) not in ("affected", None):
                     continue
                 version, below, upto = v.get("version", ""), v.get("lessThan"), v.get("lessThanOrEqual")
                 spec = f"{version} < {below}" if below else f"{version} ≤ {upto}" if upto else version
                 fixed = next((c.get("at") for c in v.get("changes") or [] if c.get("status") == "unaffected"), None)
-                add(item.get("vendor"), item.get("product"), clean(spec, 120), clean(fixed or below or "", 80))
+                add(item.get("vendor"), item.get("product"), clean(spec, 120), clean(fixed or below or "", 80), safe)
     if not out:
         for conf in cve.get("configurations") or []:
             for node in conf.get("nodes") or []:
@@ -106,10 +116,13 @@ def _save_nvd(ctx: Context, cve: dict) -> None:
     # An exploit already known from Exploit-DB must not be reset because NVD has no exploit reference.
     if not values["has_exploit"]:
         values.pop("has_exploit")
+    # Part of the payload, so records stored before long lists and safe versions were kept are updated when they are read again.
+    ranges = sum(len(p["affected"]) + len(p.get("unaffected", [])) for p in values["products"] if len(p["affected"]) > 20 or p.get("unaffected"))
     ctx.save("vulnerability", cve["id"], {"cve_id": cve["id"]}, values,
              url=f"https://nvd.nist.gov/vuln/detail/{cve['id']}",
              payload={k: cve.get(k) for k in ("id", "published", "lastModified", "vulnStatus", "metrics",
-                                              "weaknesses", "sourceIdentifier")})  # fmt: skip
+                                              "weaknesses", "sourceIdentifier")}
+             | ({"ranges": ranges} if ranges else {}))  # fmt: skip
 
 
 def sync_nvd(ctx: Context) -> None:

@@ -1,10 +1,10 @@
 import { t } from "@/lib/i18n";
 import {
-  BarChart3, Bell, Biohazard, Bot, Bug, CalendarClock, Database, FileClock, FilePlus2, FileText, Fish, Home, KeyRound, LayoutTemplate, Lock, Newspaper, PlugZap, Radar,
-  Settings, Share2, ShieldAlert, SlidersHorizontal, Sword, Target, Users, UsersRound, type LucideIcon,
+  BarChart3, Bell, Biohazard, Bot, Boxes, Bug, CalendarClock, Database, FileClock, FilePlus2, FileText, Fish, Home, KeyRound, LayoutTemplate, Lock, Newspaper, PlugZap, Radar,
+  Settings, Share2, ShieldAlert, Siren, SlidersHorizontal, Sword, Target, Users, UsersRound, type LucideIcon,
 } from "lucide-react";
 
-export interface NavItem { href: string; label: string; icon: LucideIcon; perm: string; badge?: boolean }
+export interface NavItem { href: string; label: string; icon: LucideIcon; perm: string; badge?: boolean; count?: "assets" }
 export const NAV: { group: string | null; items: NavItem[] }[] = [
   { group: null, items: [{ href: "/dashboard", label: t("Dashboard"), icon: Home, perm: "intel.read" }] },
   { group: t("Threat Intelligence"), items: [
@@ -17,6 +17,10 @@ export const NAV: { group: string | null; items: NavItem[] }[] = [
     { href: "/threat-actors", label: t("Threat Actors"), icon: UsersRound, perm: "intel.read" },
     { href: "/campaigns", label: t("Campaign Monitoring"), icon: Target, perm: "intel.read" },
     { href: "/correlation", label: t("Intelligence Correlation"), icon: Share2, perm: "intel.read" },
+  ] },
+  { group: t("Assets"), items: [
+    { href: "/assets", label: t("Customers & Assets"), icon: Boxes, perm: "assets.read" },
+    { href: "/assets/alerts", label: t("Asset Alerts"), icon: Siren, perm: "assets.read", count: "assets" },
   ] },
   { group: t("Report Center"), items: [
     { href: "/reports/generate", label: t("Generate Report"), icon: FilePlus2, perm: "reports.generate" },

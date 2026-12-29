@@ -7,6 +7,7 @@ analysts search it, question it with AI, and turn it into evidence-based reports
 
 - Vulnerabilities (NVD, CISA KEV, EPSS, GitHub, OSV), ransomware, phishing, incidents, news, IOCs, actors and campaigns
 - Correlation in which every relationship has recorded evidence and a confidence
+- Customer assets: alerts when a vulnerability, campaign, actor or attack concerns a product and version your customers run
 - Dashboard with a threat map, trends, automatic refresh and an AI assistant that cites its evidence
 - Reports by period or by CVE, actor, campaign or IOC, as PDF, DOCX and JSON
 - Roles, MFA, audit log, notifications, system health, and AI token and cost monitoring
