@@ -1,7 +1,7 @@
 "use client";
 
 import { t, tx } from "@/lib/i18n";
-import { Sparkles, SquarePen } from "lucide-react";
+import { Minus, Sparkles, SquarePen } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/format";
 import { ReportTabs } from "../reports/subject-form";
@@ -9,7 +9,7 @@ import { useMe } from "../shell/me";
 import { ChatView } from "./chat";
 import { useChat } from "./use-chat";
 
-export function AssistantPanel({ className }: { className?: string }) {
+export function AssistantPanel({ className, onMinimize }: { className?: string; onMinimize: () => void }) {
   const { can } = useMe();
   const chat = useChat();
   const [tab, setTab] = useState<"chat" | "report">("chat");
@@ -20,6 +20,7 @@ export function AssistantPanel({ className }: { className?: string }) {
         <span className="flex items-center gap-2">
           {chat.messages.length > 0 && tab === "chat" && <button type="button" onClick={() => void chat.open(null)} aria-label={t("New conversation")} title={t("New conversation")} className="rounded p-1 text-soft hover:text-cyan"><SquarePen className="size-4" /></button>}
           <span className="rounded-md bg-blue px-2 py-px text-[11.5px] font-medium text-white">{tx("Beta")}</span>
+          <button type="button" id="assistant-minimize" onClick={onMinimize} aria-label={t("Minimize AI Assistant")} title={t("Minimize AI Assistant")} className="rounded p-1 text-soft hover:text-cyan"><Minus className="size-4" /></button>
         </span>
       </header>
       <div role="tablist" aria-label={t("Assistant mode")} className="mt-1.5 grid grid-cols-2 border-b border-line px-3.5 text-[13px]">
