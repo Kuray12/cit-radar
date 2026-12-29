@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSearch } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { useReportLanguage } from "@/lib/stored";
 import { api } from "@/lib/api";
 import { cn, human } from "@/lib/format";
 import type { Report } from "@/lib/types";
@@ -52,7 +53,7 @@ export function SubjectForm({ compact, initial = "" }: { compact?: boolean; init
   const [type, setType] = useState<SubjectType>("auto");
   const [title, setTitle] = useState("");
   const [formats, setFormats] = useState<string[]>(["pdf"]);
-  const [language, setLanguage] = useState("en");
+  const [language, setLanguage] = useReportLanguage();
   const [detail, setDetail] = useState("standard");
   const [live, setLive] = useState(true);
   const [busy, setBusy] = useState(false);

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FilePlus2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { useReportLanguage } from "@/lib/stored";
 import { api, get } from "@/lib/api";
 import { human } from "@/lib/format";
 import type { Report, ReportMeta } from "@/lib/types";
@@ -61,19 +62,23 @@ export function ReportForm({ compact, preset }: { compact?: boolean; preset?: Pr
   const [category, setCategory] = useState(preset?.category ?? "weekly");
   const [start, setStart] = useState(isoDay(preset?.window_days ?? 7));
   const [end, setEnd] = useState(isoDay(0));
-  const [config, setConfig] = useState<ReportConfig>({ ...REPORT_DEFAULTS, ...preset?.config });
+  const [language, setLanguage] = useReportLanguage();
+  const [chosen, setChosen] = useState<Partial<ReportConfig>>(preset?.config ?? {});
+  const config: ReportConfig = { ...REPORT_DEFAULTS, language, ...chosen };
+  const setConfig = (v: ReportConfig) => { setChosen(v); if (v.language !== config.language) setLanguage(v.language); };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Error | null>(null);
   if (error) return <ErrorNote error={error} />;
   if (!meta) return <Loading />;
-  const label = meta.categories.find((c) => c.key === category)?.label ?? "";
+  const picked = meta.categories.find((c) => c.key === category), indonesian = config.language === "id";
+  const autoTitle = `${(indonesian ? picked?.label_id : picked?.label) ?? ""}, ${start} ${indonesian ? "s.d." : "to"} ${end}`;
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setProblem(null);
     try {
       const today = isoDay(0);
-      const r = await api<Report>("POST", "/reports", { ...config, title: title.trim() || `${label}, ${start} to ${end}`, category, start: `${start}T00:00:00Z`, end: end >= today ? new Date().toISOString() : `${end}T23:59:59Z` });
+      const r = await api<Report>("POST", "/reports", { ...config, title: title.trim() || autoTitle, category, start: `${start}T00:00:00Z`, end: end >= today ? new Date().toISOString() : `${end}T23:59:59Z` });
       await qc.invalidateQueries({ queryKey: ["reports"] });
       toast("Report generation started");
       router.push(`/reports/${r.id}`);
@@ -84,7 +89,7 @@ export function ReportForm({ compact, preset }: { compact?: boolean; preset?: Pr
   }
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field label="Report title">{(id) => <Input id={id} value={title} maxLength={160} minLength={3} placeholder={`${label}, ${start} to ${end}`} onChange={(e) => setTitle(e.target.value)} />}</Field>
+      <Field label="Report title">{(id) => <Input id={id} value={title} maxLength={160} minLength={3} placeholder={autoTitle} onChange={(e) => setTitle(e.target.value)} />}</Field>
       <Field label="Report category">{(id) => <Select id={id} className="w-full" value={category} onChange={(e) => setCategory(e.target.value)}>{meta.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</Select>}</Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Start date">{(id) => <Input id={id} type="date" required max={end} value={start} onChange={(e) => setStart(e.target.value)} />}</Field>

@@ -54,6 +54,9 @@ The activity score of an actor is a CIT RADAR score. Its components are stored a
 - After the answer, citations and identifiers are compared with the evidence. Unknown citations and links are removed,
   unknown identifiers are flagged and lower the confidence. An answer without any citation is discarded.
 - Without a usable model, the evidence is shown without analysis.
+- A report about a subject contains a dossier (`app/reports/dossier.py`): attribution, targets, techniques, malware, attack
+  chain, indicators and mitigations, written by fixed rules from stored records. `app/reports/lang.py` holds the
+  Indonesian wording. Names, titles and quoted source texts keep their language, unless a configured model translates them.
 - Usage is what the provider reported. When it reports none, the number is stored and shown as estimated.
 
 ## Comparisons

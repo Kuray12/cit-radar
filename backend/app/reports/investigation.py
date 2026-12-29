@@ -27,6 +27,7 @@ from app.models import (
     RansomwareVictim,
     ThreatActor,
 )
+from app.reports.lang import num
 
 INVESTIGATION = "investigation"
 LABEL = "Threat Investigation Report"
@@ -216,21 +217,22 @@ def _describe(f: dict[str, Any], i: int) -> str:
     return f"{f['title']} ({', '.join(bits)})" if bits else f["title"]
 
 
-def summarize(content: dict[str, Any], lang: str) -> str:
+def summarize(content: dict[str, Any], lang: str, described: bool = False) -> str:
+    """How the subject was looked up and what it is linked to. described: the text about the subject itself comes first already."""
     i = 1 if lang == "id" else 0
     inv, findings = content["investigation"], content["findings"]
     seeds = [f for f in findings if f["section"] == "subject"]
     asked = [x for x in inv["lookups"] if x["status"] != "skipped"]
     hits = [x["source"] for x in asked if x["status"] == "found"]
     parts = []
-    if seeds:
+    if seeds and not described:
         parts.append(("Subject: ", "Subjek: ")[i] + "; ".join(_describe(f, i) for f in seeds[:6]) + ".")
     missing = [s["value"] for s in inv["subjects"] if s["match"] == "none"]
     if missing:
         parts.append((f"No record was found for {', '.join(missing)}. That does not prove it is harmless.",
                       f"Tidak ada catatan untuk {', '.join(missing)}. Itu bukan bukti bahwa subjek ini aman.")[i])  # fmt: skip
     if inv["linked"]:
-        counts = ", ".join(f"{v['linked']:,} {_NOUN[k][i]}" for k, v in sorted(inv["linked"].items(), key=lambda kv: -kv[1]["linked"]))
+        counts = ", ".join(f"{num(v['linked'], lang)} {_NOUN[k][i]}" for k, v in sorted(inv["linked"].items(), key=lambda kv: -kv[1]["linked"]))
         parts.append((f"Directly linked by recorded evidence: {counts}.", f"Terhubung langsung lewat bukti yang tercatat: {counts}.")[i])
     elif seeds:
         parts.append(("No relationship to other records has recorded evidence.", "Belum ada relasi berbukti ke catatan lain.")[i])
@@ -239,7 +241,7 @@ def summarize(content: dict[str, Any], lang: str) -> str:
     if asked:
         names = ", ".join(dict.fromkeys(hits)) or "—"
         parts.append((f"{len(asked)} live connector queries were sent, {len(hits)} returned a record: {names}.",
-                      f"{len(asked)} kueri langsung dikirim ke connector, {len(hits)} mengembalikan catatan: {names}.")[i])  # fmt: skip
+                      f"{len(asked)} kueri langsung dikirim ke konektor, {len(hits)} mengembalikan catatan: {names}.")[i])  # fmt: skip
     return " ".join(parts)
 
 
@@ -250,6 +252,8 @@ def timeline(findings: list[dict[str, Any]], limit: int = 24) -> list[dict[str, 
              "phishing": "Phishing first seen"}  # fmt: skip
     events: set[tuple[str, str, str, str]] = set()
     for f in findings:
+        if (f.get("link") or {}).get("hops", 0) > 1:
+            continue  # dates of records two steps away say little about the subject
         when = parse_dt(f["first_seen"])
         if when and f["type"] in kinds:
             events.add((when.isoformat(), kinds[f["type"]], f["title"], f["id"]))

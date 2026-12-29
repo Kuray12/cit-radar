@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.db import now
 from app.ingest import lookup
-from app.intel.relations import RelationBatch
+from app.intel.relations import BASES, RelationBatch
 from app.models import (
     Campaign,
     IntelRelationship,
@@ -28,6 +28,7 @@ from app.models import (
 from app.net import FetchError
 from app.reports import investigation as inv
 from app.reports import pipeline
+from app.reports.lang import tr
 from app.security import encrypt
 from tests.test_ai import llm, model  # noqa: F401
 from tests.test_ingest import NVD
@@ -125,13 +126,13 @@ def test_unknown_cve_is_fetched_correlated_and_reported(db, net, investigate):
     assert not any("otx" in url for url, _ in calls)
     assert {f["type"] for f in r.content["findings"]} == {"vulnerability", "advisory"}
     assert case["linked"]["advisory"] == {"linked": 1, "shown": 1}
-    assert "GHSA" in str(case["timeline"]) and "EPSS 91.0%" in r.summary
+    assert "GHSA" in str(case["timeline"]) and "91,0%" in r.summary
     assert r.severity == "critical" and actor.name not in str(r.content["findings"])
     files = {f.format: f for f in db.scalars(select(ReportFile))}
     assert set(files) == {"pdf", "docx"} and files["pdf"].data.startswith(b"%PDF")
     doc = Document(io.BytesIO(files["docx"].data))
     body = "\n".join(p.text for p in doc.paragraphs) + "".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
-    assert "Jawaban Connector" in body and "GHSA-aaaa-bbbb-cccc" in body
+    assert "Jawaban Konektor" in body and "GHSA-aaaa-bbbb-cccc" in body
 
 
 def test_graph_goes_two_steps_and_not_through_shared_tools(db, net, investigate):
@@ -203,12 +204,12 @@ def test_model_analysis_cites_findings_and_connectors(db, net, investigate, mode
     cve(db)
     db.commit()
     net({"api.first.org": {"data": [{"cve": CVE, "epss": "0.91", "percentile": "0.99", "date": "2026-12-28"}]}})
-    llm["text"] = "## What it is\nA flaw [E1]. EPSS answered [E3]."
+    llm["text"] = "## Apa ini\nCelah yang sudah tercatat [E1]. EPSS telah menjawab [E3]."
     ai = investigate(CVE).content["ai"]
     prompt = llm["seen"][-1]["messages"][-1]["content"]
     assert "connector_answer" in prompt and f"Investigate {CVE}" in prompt and "link_to_subject" in prompt
     assert ai["used"] and "[F-001]" in ai["text"] and "[FIRST EPSS]" in ai["text"]
-    llm["text"] = "It is used by APT99999 through CVE-2020-1111 [E1]."
+    llm["text"] = "Celah ini dipakai oleh APT99999 untuk serangan lewat CVE-2020-1111 [E1]."
     assert investigate(CVE).content["ai"]["used"] is False
 
 
@@ -229,3 +230,42 @@ def test_api(db, sign_in):
     assert v.post("/reports/investigations", json={"subjects": [CVE]}).status_code == 403
     assert v.post("/reports/subjects", json={"subjects": [CVE]}).status_code == 403
     assert db.scalar(select(Report.created_at)) > now() - timedelta(minutes=1)
+
+
+def test_indonesian_report_is_detailed_and_indonesian(db, net, investigate):
+    net({})
+    a = named(db, ThreatActor, "Sidewinder", aliases=["RAZOR TIGER"], attribution="IN", attribution_confidence="low", target_sectors=["Government"], target_countries=["PK", "CN"],
+              description="Active since at least 2012.", techniques=[{"id": "T1566.001", "name": "Spearphishing Attachment", "tactic": "initial-access"}, {"id": "T1059.001", "name": "PowerShell", "tactic": "execution"}])  # fmt: skip
+    tool = named(db, Malware, "SystemBC", description="SystemBC is malware used by ransomware groups and works as a proxy.")
+    c = named(db, Campaign, "Op One")
+    ioc = Ioc(**SRC, ioc_type="domain", value="bad.example", search_text="bad.example", first_seen=now(), last_seen=now())
+    db.add(ioc)
+    db.flush()
+    link(db, ("actor", a.id), ("malware", tool.id))
+    link(db, ("campaign", c.id), ("actor", a.id), "attributed-to")
+    link(db, ("ioc", ioc.id), ("campaign", c.id), "indicates")
+    db.commit()
+    r = investigate("razor tiger")
+    assert r.status == "completed", r.error
+    d = r.content["dossiers"][0]
+    assert d["name"].lower() in ("razor tiger", "sidewinder")
+    doc = Document(io.BytesIO(db.scalar(select(ReportFile.data).where(ReportFile.format == "docx"))))
+    body = "\n".join(p.text for p in doc.paragraphs) + "\n".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
+    for text in ("Ringkasan Eksekutif", "Penilaian Tingkat Ancaman", "Atribusi & Alias", "Profil Penargetan", "Akses Awal & Eksekusi", "Alias", "Pakistan", "Tiongkok", "2012",
+                 "Indikator Kompromi (IOC)", "bad.example", "Rekomendasi Mitigasi", "Referensi dan Bukti", "RAHASIA", "Tunnel atau proxy"):  # fmt: skip
+        assert text in body, text
+    for text in ("Severity", "Confidence", "Executive Summary", "Relationship published", "Recommendations", "CONFIDENTIAL", "passed", "Ransomware: mengenkripsi"):
+        assert text not in body, text
+
+
+def test_every_evidence_basis_has_an_indonesian_text():
+    assert not [v for v in BASES.values() if tr(v, "id") == v]
+
+
+def test_model_text_in_the_wrong_language_is_not_used(db, net, investigate, model, llm):  # noqa: F811
+    net({})
+    named(db, ThreatActor, "APT29", description="APT29 is a group that is known for the theft of data from governments.")
+    db.commit()
+    llm["text"] = ("The group [E1] is a threat and it has the means to attack the network of the target.")
+    ai = investigate("APT29").content["ai"]
+    assert not ai["used"] and "language" in ai["reason"]

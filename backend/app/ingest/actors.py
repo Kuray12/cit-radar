@@ -137,6 +137,9 @@ def sync_misp_galaxy(ctx: Context) -> None:
         # Synonyms pointing at different actors mean the catalogs disagree, so nothing is merged.
         ident = names.get(name) or (next(iter(hits)) if len(hits) == 1 else None)
         target = ctx.db.get(ThreatActor, ident) if ident else None
+        if target and slug(name) != slug(target.name) and name not in aliases:
+            aliases.insert(0, name)  # the main name of this catalog is an alias in the other
+            v = v | {"alias_of": target.name}  # part of the stored record, so that known records are read again
         try:
             score = int(meta.get("attribution-confidence") or 0)
         except ValueError:

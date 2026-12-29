@@ -264,7 +264,7 @@ def _names(db: Session) -> dict[int, str]:
 def report_meta(p: Principal = Depends(require("reports.read")), db: Session = Depends(get_db)):
     sources = db.execute(select(IntelligenceSource.key, IntelligenceSource.name)
                          .where(IntelligenceSource.last_success_at.is_not(None)).order_by(IntelligenceSource.name))  # fmt: skip
-    return {"categories": [{"key": k, "label": v[0], "sections": v[1]} for k, v in CATEGORIES.items()],
+    return {"categories": [{"key": k, "label": v[0], "label_id": category_label(k, "id"), "sections": v[1]} for k, v in CATEGORIES.items()],
             "investigation": {"key": inv.INVESTIGATION, "label": inv.LABEL},
             "sections": ALL_SECTIONS, "stages": STAGES, "sources": [{"key": k, "name": n} for k, n in sources]}  # fmt: skip
 
@@ -355,7 +355,7 @@ def create_investigation(body: InvestigationIn, request: Request, p: Principal =
             inv.resolve(db, value, body.subject_type)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    title = body.title.strip() or f"{', '.join(subjects)} — {inv.LABEL}"[:160]
+    title = body.title.strip() or f"{', '.join(subjects)} — {category_label(inv.INVESTIGATION, body.language)}"[:160]
     cfg = body.model_dump(exclude={"title"}) | {"subjects": subjects}
     r = Report(title=title, category=inv.INVESTIGATION, config=cfg, created_by=p.user.id)
     db.add(r)

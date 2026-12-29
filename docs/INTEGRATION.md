@@ -105,6 +105,7 @@ The `schema` field is `cit-radar-report/1.0`.
 | `executive_summary` | Text |
 | `statistics` | Counts of the period and of the previous one, with series |
 | `findings[]` | `id`, `title`, `source`, `url`, `first_seen`, `last_updated`, `severity`, `confidence`, `claim`, `facts`, `evidence[]`, `related_cves`, `related_iocs`, `relationships[]`, `validation_status`, `checks` |
+| `dossiers[]` | Per subject: `name`, `aliases`, `summary`, `assessment`, `kpis`, `chapters[]` with `blocks`, `actions`, `references` |
 | `risk[]`, `recommendations[]` | Refer to finding IDs |
 | `ai` | Whether AI text was used, the model and its validation, or the reason it is missing |
 | `validation` | Result of the final checks |

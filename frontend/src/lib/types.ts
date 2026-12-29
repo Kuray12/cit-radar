@@ -64,7 +64,7 @@ export interface Report {
   stages: { name: string; detail: string; at: string }[]; summary: string; severity: Severity; verification_status: string; correlation_status: string;
   error: string | null; created_at: string; completed_at: string | null; created_by: string | null; files: ReportFile[];
 }
-export interface Finding { link?: { hops: number; path: LinkStep[] }; id: string; section: string; type: string; title: string; path: string; source: string; url: string; first_seen: string; last_updated: string; severity: Severity; confidence: string; claim: string; description: string; validation_status: string; evidence: { source: string; url: string; retrieved_at: string }[]; relationships: { rel_type: string; title: string; basis: string; confidence: string }[] }
+export interface Finding { link?: { hops: number; path: LinkStep[] }; id: string; section: string; type: string; title: string; path: string; source: string; url: string; first_seen: string; last_updated: string; severity: Severity; confidence: string; claim: string; sentence?: string; description: string; validation_status: string; evidence: { source: string; url: string; retrieved_at: string }[]; relationships: { rel_type: string; title: string; basis: string; confidence: string }[] }
 export interface LinkStep { from: string; from_type: string; rel: string; direction: "in" | "out"; to: string; to_type: string; basis: string; confidence: string; source: string; evidence_url: string }
 export interface Investigation {
   subjects: { value: string; type: string; match: string; records: { type: string; title: string }[] }[];
@@ -72,16 +72,19 @@ export interface Investigation {
   linked: Record<string, { linked: number; shown: number }>;
   timeline: { date: string; event: string; title: string; finding: string }[];
 }
+/** One part of a dossier: the kind first, then its data. */
+export type Block = ["h2" | "p" | "note", string] | ["ul" | "chips", string[]] | ["quote", string, string] | ["table", string[], string[][], number[]] | ["bars" | "donut", [string, number][], string] | ["flow", [string, string][], string];
+export interface Dossier { name: string; kind: string; aliases: string[]; assessment: [string, string][]; kpis: [string, string][]; chapters: { title: string; blocks: Block[] }[]; references: { url: string; title: string }[] }
 export interface ReportFull extends Report {
   content: {
     executive_summary: string; findings: Finding[]; recommendations: { priority: Severity; text: string; findings: string[] }[];
     risk: { finding: string; title: string; likelihood: string; basis: string; impact: string; risk: Severity }[];
     ai: { used: boolean; model?: string; text?: string; reason?: string }; sources: string[]; meta: { start: string; end: string };
-    investigation?: Investigation;
+    investigation?: Investigation; dossiers?: Dossier[];
   };
   validation: { status: string; checks: { name: string; passed: boolean; detail: string }[] };
 }
-export interface ReportMeta { categories: { key: string; label: string; sections: string[] }[]; investigation: { key: string; label: string }; sections: string[]; stages: string[]; sources: { key: string; name: string }[] }
+export interface ReportMeta { categories: { key: string; label: string; label_id: string; sections: string[] }[]; investigation: { key: string; label: string }; sections: string[]; stages: string[]; sources: { key: string; name: string }[] }
 
 export interface Source {
   id: number; key: string; name: string; category: string; kind: string; description: string; homepage: string; license_note: string; endpoint: string;

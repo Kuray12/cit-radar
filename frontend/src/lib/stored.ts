@@ -22,3 +22,7 @@ export function useStored<T>(key: string, fallback: T, valid: (v: unknown) => v 
   const set = useCallback((v: T) => { localStorage.setItem(key, JSON.stringify(v)); dispatchEvent(new Event(EVENT)); }, [key]);
   return [value, set];
 }
+
+const isLanguage = (v: unknown): v is string => v === "en" || v === "id";
+/** The report language chosen last, so that it is not asked for again. */
+export const useReportLanguage = () => useStored<string>("citradar.report.language", "en", isLanguage);

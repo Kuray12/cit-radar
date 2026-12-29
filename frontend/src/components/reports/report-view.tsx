@@ -8,6 +8,7 @@ import { get, url } from "@/lib/api";
 import { bytes, dateTime, day, human, safeUrl } from "@/lib/format";
 import type { Finding, Investigation, ReportFull } from "@/lib/types";
 import { buttonClass, DataTable, Empty, ErrorNote, ExtLink, KV, Loading, Panel, Select, SeverityBadge, StatusBadge, TextLink } from "../ui";
+import { DossierView, Rich } from "./dossier";
 import { sectionLabel, useReportMeta } from "./report-form";
 
 function Stages({ r }: { r: ReportFull }) {
@@ -30,6 +31,7 @@ function FindingCard({ f }: { f: Finding }) {
     <details id={f.id} className="rounded border border-line px-3 py-2 open:border-line-2">
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[13px]"><span className="text-xs text-dim">{f.id}</span><span className="min-w-0 flex-1 font-medium break-words">{f.title}</span><SeverityBadge value={f.severity} /><StatusBadge value={f.confidence} label={`${human(f.confidence)} confidence`} /></summary>
       <div className="mt-2.5 space-y-2.5">
+        {f.sentence && <p className="text-[13px]">{f.sentence}</p>}
         {f.description && <p className="text-[13px] text-[#d5e6f2]">{f.description}</p>}
         <KV items={[["Source", <>{f.source}{safeUrl(f.url) && <>, <ExtLink href={safeUrl(f.url)}>{f.url}</ExtLink></>}</>], ["Claim", <StatusBadge key="c" value={f.claim} />], ["Validation", <StatusBadge key="v" value={f.validation_status} />], ["First seen", dateTime(f.first_seen)], ["Last updated", dateTime(f.last_updated)], ["Record", f.path ? <TextLink key="p" href={f.path}>Open in CIT RADAR</TextLink> : null],
           ["Link to subject", f.link?.path.length ? <ol key="l" className="space-y-0.5">{f.link.path.map((p, i) => <li key={i}>{p.direction === "out" ? `${p.from} → ${human(p.rel)} → ${p.to}` : `${p.to} → ${human(p.rel)} → ${p.from}`} <span className="text-dim">({p.basis}, {p.confidence} confidence{p.source && `, ${p.source}`})</span></li>)}</ol> : null],
@@ -45,7 +47,7 @@ function Case({ data }: { data: Investigation }) {
   const linked = Object.entries(data.linked).sort((a, b) => b[1].linked - a[1].linked);
   return (
     <>
-      {data.lookups.length > 0 && <Panel title="Connector answers"><DataTable rows={data.lookups} rowKey={(x) => `${x.source}:${x.subject}`} columns={[
+      {data.lookups.length > 0 && <Panel title="Connector answers"><DataTable rows={data.lookups} rowKey={(x) => `${x.source}:${x.subject}:${x.detail}`} columns={[
         { key: "s", head: "Source", cell: (x) => (safeUrl(x.url) ? <ExtLink href={safeUrl(x.url)}>{x.source}</ExtLink> : x.source) }, { key: "q", head: "Subject", cell: (x) => <span className="break-all">{x.subject}</span> },
         { key: "r", head: "Result", cell: (x) => <span className={LOOKUP[x.status]}>{human(x.status)}</span> }, { key: "d", head: "Answer", cell: (x) => x.detail }]} /></Panel>}
       {linked.length > 0 && <Panel title="Directly linked records"><ul className="flex flex-wrap gap-2 text-[13px]">{linked.map(([k, v]) => <li key={k} className="rounded border border-line px-2.5 py-1">{human(k)} <span className="font-semibold">{v.linked}</span>{v.shown < v.linked && <span className="text-dim"> ({v.shown} in this report)</span>}</li>)}</ul></Panel>}
@@ -74,8 +76,9 @@ export function ReportView({ id }: { id: string }) {
           {r.status === "failed" && <ErrorNote error={r.error ?? "The report failed"} />}
           {r.status !== "completed" ? r.status !== "failed" && <Panel><Empty title="The report is being generated">This page updates by itself. You can leave it.</Empty></Panel> : (
             <>
-              <Panel title="Executive summary" action={<SeverityBadge value={r.severity} />}><p className="text-[13.5px] whitespace-pre-wrap">{c.executive_summary}</p></Panel>
+              <Panel title="Executive summary" action={<SeverityBadge value={r.severity} />}><p className="text-[13.5px] whitespace-pre-wrap"><Rich text={c.executive_summary} /></p></Panel>
               <Panel title="AI analysis">{c.ai.used ? <><p className="text-[13.5px] whitespace-pre-wrap">{c.ai.text}</p><p className="mt-2 text-xs text-dim">Written by {c.ai.model} from the findings below. References were checked.</p></> : <p className="text-[13px] text-soft">{c.ai.reason}</p>}</Panel>
+              {c.dossiers?.map((d, i) => <DossierView key={i} d={d} prefix={c.dossiers!.length > 1 || !c.investigation} />)}
               {c.investigation && <Case data={c.investigation} />}
               <Panel title={`Findings (${findings.length})`} action={<Select aria-label="Section" value={section} onChange={(e) => setSection(e.target.value)}><option value="">All sections</option>{sections.map((s) => <option key={s} value={s}>{sectionLabel(s)}</option>)}</Select>}>
                 {findings.length ? <div className="space-y-2">{findings.map((f) => <FindingCard key={f.id} f={f} />)}</div> : <Empty title="No findings matched the report's filters" />}
