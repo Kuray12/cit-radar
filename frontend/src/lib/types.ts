@@ -35,7 +35,15 @@ export interface EvidenceLink { source: string; url: string; excerpt: string; pu
 export interface Relationship { id: number; direction: "in" | "out"; rel_type: string; basis: string; basis_label: string; confidence: string; type: string; entity_id: number; title: string; path: string; severity: Severity; observed_at: string; evidence: EvidenceLink[] }
 export interface IntelItem { id: number; type: string; title: string; path: string; severity: Severity; confidence: string; observed_at: string; source_key: string; source_url: string; [key: string]: unknown }
 export interface Assessment { id: number; content: string; evidence: Evidence[]; validation: Validation; model: string; created_at: string }
+export interface Guide {
+  summary: string; related_note: string;
+  sections: { title: string; note: string; items: { label: string; text: string }[] }[];
+  actions: { priority: Severity; action: string; why: string }[];
+  references: { label: string; url: string; note: string }[];
+  related: { type: string; title: string; path: string; severity: Severity; note: string }[];
+}
 export interface IntelDetail extends IntelItem {
+  guide: Guide;
   source_records: { source: string; source_name: string; external_id: string; url: string; first_seen: string; last_seen: string; payload: unknown }[];
   relationships: Relationship[]; assessments: Assessment[];
 }

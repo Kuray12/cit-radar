@@ -165,3 +165,32 @@ def test_attack_directions_come_from_stated_facts_only(db, sign_in):
     assert "from" not in flows["claims"][0] and flows["claims"][0]["group_total"] == 3
     assert [(f["from"], f["to"], f["count"]) for f in flows["targeting"]] == [("CN", "US", 2)]
     assert "attribution confidence" in flows["targeting"][0]["items"][0]["note"]
+
+
+def test_every_record_explains_itself_from_recorded_facts(db, sign_in):
+    cve(db, 1, is_kev=True, severity="critical", cwes=["CWE-79"], cvss_v3_score=9.8, epss_score=0.99995, epss_percentile=1.0,
+        cvss_v3_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        products=[{"vendor": "Acme", "product": "Wid-Get", "affected": ["1"], "fixed": ["1.2"]}, {"vendor": "acme", "product": "widget", "affected": [], "fixed": ["1.2"]}],
+        references=[{"url": "https://gone.example/", "tags": ["Broken Link"]}, {"url": "javascript:alert(1)", "tags": []}, {"url": "https://acme.example/fix", "tags": ["Patch"]}])  # fmt: skip
+    db.add(KevEntry(cve_id="CVE-2026-0001", vendor="Acme", product="Widget", name="n", required_action="Apply updates.", date_added=now().date()))
+    g = RansomwareGroup(**SRC, name="qilin", slug="qilin")
+    db.add(g)
+    db.flush()
+    v = RansomwareVictim(**SRC, external_id="1", victim="Hospital A", group_id=g.id, country="US", sector="Healthcare")
+    db.add_all([v, RansomwareVictim(**SRC, external_id="2", victim="Hospital B", group_id=g.id)])
+    bare = Vulnerability(**SRC, cve_id="CVE-2026-0009")
+    db.add(bare)
+    db.commit()
+    c = sign_in("viewer")
+    guide = c.get("/intel/vulnerabilities/CVE-2026-0001").json()["guide"]
+    text = str(guide)
+    assert "Cross-site Scripting" in text and "without an account" in text and "More than 99.9%" in text
+    assert guide["actions"][0]["priority"] == "critical" and "Apply updates." in guide["actions"][0]["action"]
+    assert guide["summary"].count("Acme") == 1  # two spellings of one product
+    urls = [r["url"] for r in guide["references"]]
+    assert "https://acme.example/fix" in urls and "https://nvd.nist.gov/vuln/detail/CVE-2026-0001" in urls
+    assert not any("gone.example" in u or u.startswith("javascript") for u in urls)
+    plain = c.get("/intel/vulnerabilities/CVE-2026-0009").json()["guide"]
+    assert "No confirmed attack" in plain["summary"] and "has not published a CVSS score" in plain["summary"]
+    victim = c.get(f"/intel/ransomware/{v.id}").json()["guide"]
+    assert "not proof of an attack" in victim["summary"] and [r["title"] for r in victim["related"]] == ["Hospital B"]

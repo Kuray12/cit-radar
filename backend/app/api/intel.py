@@ -19,6 +19,7 @@ from app.api.common import csv_safe
 from app.db import get_db, now
 from app.intel import stats
 from app.intel.correlate import SCORE_FORMULA, SCORE_WEIGHTS
+from app.intel.explain import explain
 from app.intel.relations import BASES
 from app.intel.serialize import detail, get_entity, path_of, plain, relations_of, row, title_of
 from app.models import (
@@ -238,6 +239,7 @@ def get_record(module: str, ident: str, p: Principal = Depends(require("intel.re
     if obj is None:
         raise HTTPException(404, "Record not found")
     out = detail(db, spec["type"], obj)
+    out["guide"] = explain(db, spec["type"], obj, out)
     if spec["type"] == "vulnerability":
         out["epss_history"] = [{"date": plain(e.score_date), "score": e.score, "percentile": e.percentile} for e in
                                db.scalars(select(EpssScore).where(EpssScore.cve_id == obj.cve_id).order_by(EpssScore.score_date))]  # fmt: skip

@@ -60,3 +60,14 @@ The activity score of an actor is a CIT RADAR score. Its components are stored a
 
 A percentage is shown only when the earlier period was collected completely. Otherwise the platform would report growth
 that is only the effect of its own installation date.
+
+## Explanations on detail pages
+
+`app/intel/explain.py` builds the texts "What this is", "Recommended actions", the explanatory sections and the references
+of every record. It uses stored facts and fixed rules, not a language model, and each action names the fact behind it.
+"Related records" of news and incidents are found by names shared in headlines. They are a reading aid: they are not
+stored as relationships and do not count as evidence.
+
+Explanations of weaknesses come from `app/data/cwe.json`, made from MITRE's CWE list by `scripts/build_cwe.py`.
+Copyright The MITRE Corporation. CWE is a trademark of The MITRE Corporation. It is used under the
+[CWE Terms of Use](https://cwe.mitre.org/about/termsofuse.html).

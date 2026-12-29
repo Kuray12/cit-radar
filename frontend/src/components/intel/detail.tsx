@@ -12,6 +12,7 @@ import { useToast } from "../providers";
 import { useMe } from "../shell/me";
 import { Badge, Button, buttonClass, DataTable, Empty, ErrorNote, ExtLink, KV, Loading, Panel, SeverityBadge, StatusBadge, TextLink } from "../ui";
 import { EvidenceItems, Graph } from "./graph";
+import { Actions, Overview, References, Related, Sections } from "./guide";
 import { MODULES } from "./modules";
 
 type Row = Record<string, unknown>;
@@ -44,7 +45,7 @@ function facts(d: IntelDetail): [string, React.ReactNode][] {
 
 function Relations({ items }: { items: Relationship[] }) {
   const [all, setAll] = useState(false);
-  if (!items.length) return <p className="text-[13px] text-soft">No source links this record to another one.</p>;
+  if (!items.length) return <p className="text-[13px] text-soft">No source links this record to another one yet. Relationships need evidence; similar words are not enough.</p>;
   return (
     <>
       <DataTable rows={all ? items : items.slice(0, 15)} rowKey={(r) => r.id} columns={[
@@ -85,7 +86,7 @@ function ActorExtra({ d }: { d: IntelDetail }) {
 }
 
 function Techniques({ value }: { value: unknown }) {
-  const items = rows(value);
+  const items = [...new Map(rows(value).map((t) => [str(t.id ?? t.technique_id) + str(t.name), t])).values()];
   if (!items.length) return null;
   return <Panel title={`Techniques (${items.length})`}><div className="flex max-h-60 flex-wrap gap-1.5 overflow-y-auto">{items.map((t) => { const id = str(t.id ?? t.technique_id); return <a key={id + str(t.name)} href={`https://attack.mitre.org/techniques/${encodeURIComponent(id).replace(".", "/")}/`} target="_blank" rel="noopener noreferrer" className="rounded border border-line-2 px-2 py-0.5 text-xs hover:border-cyan" title={str(t.name)}>{id} {str(t.name)}</a>; })}</div></Panel>;
 }
@@ -108,7 +109,6 @@ export function DetailView({ module, ident }: { module: string; ident: string })
   const list = d.path.slice(0, d.path.lastIndexOf("/"));
   const back = { "/ransomware/groups": "/ransomware?tab=groups", "/vulnerabilities/advisories": "/vulnerabilities?tab=advisories", "/malware": "/threat-actors?tab=malware" }[list] ?? list;
   const external = safeUrl(d.source_url);
-  const refs = rows(d.references).length || strings(d.references).length ? (d.references as (string | Row)[]) : [];
   const enrichment = rows(d.enrichment);
   return (
     <>
@@ -124,17 +124,21 @@ export function DetailView({ module, ident }: { module: string; ident: string })
       </div>
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-3">
-          {str(d.description || d.summary) && <Panel title="Description"><p className="text-[13.5px] break-words whitespace-pre-wrap text-[#d5e6f2]">{str(d.description || d.summary)}</p></Panel>}
+          <Overview guide={d.guide} source={d.source_records[0]?.source_name ?? human(d.source_key)} text={str(d.description || d.summary)} />
+          <Actions guide={d.guide} />
+          <Sections guide={d.guide} />
           {d.assessments.map((a) => <Panel key={a.id} title="AI assessment" action={<span className="text-xs text-dim">{a.model}, {dateTime(a.created_at)}</span>}><p className="text-[13.5px] whitespace-pre-wrap">{a.content}</p>{a.validation.unsupported_identifiers.length > 0 && <p className="mt-2 text-xs text-medium">Not found in the evidence: {a.validation.unsupported_identifiers.join(", ")}</p>}<details className="mt-2 text-[13px] text-soft"><summary className="cursor-pointer">Evidence ({a.evidence.length})</summary><EvidenceList items={a.evidence} scope={`a${a.id}`} /></details></Panel>)}
           {d.type === "vulnerability" && <VulnerabilityExtra d={d} />}
           {d.type === "advisory" && <Panel title="Affected packages">{rows(d.packages).length ? <DataTable rows={rows(d.packages)} rowKey={(r) => JSON.stringify(r)} columns={[{ key: "e", head: "Ecosystem", cell: (r) => str(r.ecosystem) }, { key: "n", head: "Package", cell: (r) => str(r.name) }, { key: "v", head: "Vulnerable versions", cell: (r) => str(r.vulnerable ?? r.vulnerable_range) || "—" }, { key: "p", head: "Patched version", cell: (r) => str(r.patched) || "None published" }]} /> : <Empty title="No packages listed" />}</Panel>}
           {d.type === "actor" && <ActorExtra d={d} />}
-          <Panel title="Relationship graph"><Graph type={d.type} id={d.id} /></Panel>
+          <Related guide={d.guide} show={(type, title) => (["ioc", "phishing"].includes(type) ? defang(title) : title)} />
+          {d.relationships.length > 0 && <Panel title="Relationship graph"><Graph type={d.type} id={d.id} /></Panel>}
           <Panel title={`Relationships (${d.relationships.length})`}><Relations items={d.relationships} /></Panel>
           <Techniques value={d.techniques ?? d.ttps} />
         </div>
         <div className="min-w-0 space-y-3">
           <Panel title="Details"><KV items={facts(d)} /></Panel>
+          <References guide={d.guide} />
           <Panel title="Sources">
             {!d.source_records.length && <p className="text-[13px] text-soft">The raw source record passed its retention period.</p>}
             <ul className="space-y-3 text-[13px]">
@@ -150,7 +154,6 @@ export function DetailView({ module, ident }: { module: string; ident: string })
             </ul>
           </Panel>
           {enrichment.length > 0 && <Panel title="Enrichment history"><ul className="space-y-2 text-xs">{enrichment.map((e, i) => <li key={i}><pre className="overflow-x-auto rounded bg-bg p-2">{JSON.stringify(e, null, 1)}</pre></li>)}</ul></Panel>}
-          {refs.length > 0 && <Panel title={`References (${refs.length})`}><ul className="max-h-80 space-y-1.5 overflow-y-auto text-xs">{refs.map((r, i) => { const u = typeof r === "string" ? r : str(r.url); return <li key={i} className="break-all"><ExtLink href={safeUrl(u)}>{u || str((r as Row).source_name)}</ExtLink></li>; })}</ul></Panel>}
         </div>
       </div>
     </>
