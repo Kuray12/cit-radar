@@ -1,0 +1,10 @@
+[
+  { "id": "ioc", "method": "GET", "path": "/intel/iocs?q=185.220.101.1", "permission": "intel.read" },
+  { "id": "kev", "method": "GET", "path": "/intel/vulnerabilities?is_kev=true&days=30", "permission": "intel.read" },
+  { "id": "ransomware", "method": "GET", "path": "/intel/ransomware?country=ID&days=30", "permission": "intel.read" },
+  { "id": "search", "method": "GET", "path": "/search?q=qilin", "permission": "intel.read" },
+  { "id": "alerts", "method": "GET", "path": "/asset-alerts?status=open&due=overdue", "permission": "assets.read" },
+  { "id": "customers", "method": "GET", "path": "/customers", "permission": "assets.read" },
+  { "id": "update", "method": "POST", "path": "/asset-alerts/update", "permission": "assets.manage", "body": { "ids": [1], "status": "resolved", "resolution": "fixed", "note": "Updated to the fixed version" } },
+  { "id": "report", "method": "POST", "path": "/reports/investigations", "permission": "reports.generate", "body": { "subjects": ["CVE-2024-3400"], "formats": ["pdf"], "language": "id" } }
+]

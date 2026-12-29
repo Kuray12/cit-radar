@@ -1,9 +1,11 @@
 """Sending out notifications and reports, API keys, alert handling and the risk score."""
 
+import json
 import socket
 import threading
 from datetime import timedelta
 from email import message_from_bytes, policy
+from pathlib import Path
 
 import httpx
 import pytest
@@ -281,3 +283,21 @@ def test_score_falls_with_a_fix_but_not_with_an_accepted_risk(db, world, sign_in
 def test_every_title_has_an_indonesian_form():
     for title in ("New CISA KEV entry: CVE-1", "2 threats affect A of B", "A of C is named in a reported attack", "4 alerts of B passed their deadline", "Report ready: X"):
         assert deliver.title_in(title, "id") != title and deliver.title_in(title, "en") == title
+
+
+def test_the_quickstart_examples_work_with_the_named_permission(db, world, sign_in):  # noqa: F811
+    """The documentation page reads the same file, so it cannot describe a request that fails."""
+    engine.match(db)
+    alert = db.scalar(select(AssetAlert.id).limit(1))
+    c = sign_in("administrator")
+    tool = TestClient(app, base_url="http://testserver/api/v1")
+    root = Path(__file__).resolve().parents[2] / "frontend/src/app/(app)/docs/quickstart/examples.json"
+    examples = json.loads(root.read_text(encoding="utf-8"))
+    assert len(examples) >= 8
+    for e in examples:
+        made = c.post("/api-keys", json={"name": e["id"] + " key", "permissions": [e["permission"]]}).json()
+        body = e.get("body") and e["body"] | ({"ids": [alert]} if e["id"] == "update" else {})
+        r = tool.request(e["method"], e["path"], headers={"X-API-Key": made["key"]}, json=body)
+        assert r.status_code < 300, (e["id"], r.status_code, r.text)
+        assert e["id"] != "report" or r.json()["id"]
+        assert e["id"] != "update" or r.json() == {"updated": 1}

@@ -138,7 +138,7 @@ The `schema` field is `cit-radar-report/1.0`.
 
 ## API
 
-`/api/docs` lists every endpoint. Other tools use an API key from **Integration → API Keys**. The key is shown once; the database keeps a hash.
+The guide at `/docs/quickstart` in the application shows examples for cURL, Python and PowerShell. `/api/docs` lists every endpoint. Other tools use an API key from **Integration → API Keys**. The key is shown once; the database keeps a hash.
 
 ```bash
 curl -H "X-API-Key: crk_..." "https://radar.example.com/api/v1/intel/iocs?size=50"
