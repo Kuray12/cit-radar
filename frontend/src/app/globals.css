@@ -49,11 +49,9 @@ select option { background: #071a2b; }
 
 @keyframes pulse-ring { 0% { transform: scale(.45); opacity: .9 } 100% { transform: scale(1.25); opacity: 0 } }
 .pulse-ring { transform-box: fill-box; transform-origin: center; animation: pulse-ring 2.6s ease-out infinite; }
-@keyframes flow-pulse { from { stroke-dashoffset: 104 } to { stroke-dashoffset: 0 } }
-.flow-pulse { stroke-dasharray: 4 100; animation: flow-pulse 3.4s linear infinite; pointer-events: none; }
 @keyframes sweep { to { transform: rotate(360deg) } }
 .sweep { animation: sweep 9s linear infinite; transform-origin: center; transform-box: fill-box; }
-@media (prefers-reduced-motion: reduce) { .flow-pulse { display: none; }  *, ::before, ::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 
 .prose-ai { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .prose-ai > * + * { margin-top: .55rem; }

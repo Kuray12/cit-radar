@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { geoGraticule10, geoEquirectangular, geoPath } from "d3-geo";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
-import { Globe, Minus, Plus, X } from "lucide-react";
+import { Globe, Minus, Pause, Play, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { feature } from "topojson-client";
@@ -15,9 +15,10 @@ import { get, type Query } from "@/lib/api";
 import centroids from "@/lib/centroids.json";
 import cities from "@/lib/cities.json";
 import { ago, cn, dateTime, human, num, SEV } from "@/lib/format";
+import { useStored } from "@/lib/stored";
 import type { MapCountry, MapData, Severity } from "@/lib/types";
 import { Button, ErrorNote, Field, Input, SeverityBadge, StatusBadge } from "../ui";
-import { FLOW_COLOR, FLOW_LABEL, FlowLayer, FlowPanel, FlowRow, layout, touches, type Flow } from "./flows";
+import { FLOW_COLOR, FLOW_LABEL, FlowLayer, FlowPanel, FlowRow, layout, touches, TravelLayer, type Flow } from "./flows";
 import { dayRange, isoDay, type Range } from "./view";
 
 const W = 800, H = 314;
@@ -38,6 +39,8 @@ function position(code: string): [number, number] | null {
   return c ? projection(c) : null;
 }
 
+const isBoolean = (v: unknown): v is boolean => typeof v === "boolean";
+
 export function ThreatMap({ range: shared }: { range: Range }) {
   const svg = useRef<SVGSVGElement>(null);
   const behavior = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
@@ -47,6 +50,8 @@ export function ThreatMap({ range: shared }: { range: Range }) {
   const [kind, setKind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [shown, setShown] = useState({ claim: true, target: true });
+  // Its own switch: Windows often reports "reduced motion", which would leave the arrows still without a way to start them.
+  const [moving, setMoving] = useStored<boolean>("citradar.map.moving", true, isBoolean);
   const [flowKey, setFlowKey] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [listing, setListing] = useState(false);
@@ -131,11 +136,13 @@ export function ThreatMap({ range: shared }: { range: Range }) {
           })}
         </g>
       </svg>
+      {moving && <TravelLayer flows={flows} width={W} height={H} transform={transform} focus={picked} active={hover ?? flowKey} className="absolute inset-x-0 top-10 h-[calc(100%-4.1rem)] w-full" />}
       {error && <div className="relative z-10 px-3"><ErrorNote error={error} retry={() => void refetch()} /></div>}
       {data && !data.countries.length && <p className="absolute inset-x-0 top-1/2 text-center text-[13px]"><span className="rounded-md border border-line bg-bg/85 px-3 py-1.5">{tx("No event in this window has location evidence.")}</span></p>}
       <div className="absolute bottom-8 left-3 z-10 space-y-1.5">
         <Button size="icon" className="size-7" aria-label={t("Zoom in")} onClick={() => scale(1.6)}><Plus className="size-4" /></Button>
         <Button size="icon" className="flex size-7" aria-label={t("Zoom out")} onClick={() => scale(1 / 1.6)}><Minus className="size-4" /></Button>
+        <Button size="icon" className="flex size-7" aria-label={moving ? t("Stop the arrows") : t("Move the arrows")} title={moving ? t("Stop the arrows") : t("Move the arrows")} onClick={() => setMoving(!moving)}>{moving ? <Pause className="size-4" /> : <Play className="size-4" />}</Button>
       </div>
       <footer className="absolute inset-x-0 bottom-1.5 flex flex-wrap items-center justify-center gap-x-3.5 px-2 text-[12px]">
         {LEGEND.map((s) => <span key={s} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: SEV[s] }} />{human(s)}</span>)}

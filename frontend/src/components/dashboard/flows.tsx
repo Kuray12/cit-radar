@@ -5,6 +5,7 @@ import { ArrowRight, X } from "lucide-react";
 import Link from "next/link";
 import { ago, cn, human, num, SEV } from "@/lib/format";
 import type { MapData } from "@/lib/types";
+import { useEffect, useRef } from "react";
 
 /** One arrow on the map. Claims start at a ransomware group whose location is unknown, so they start outside any country. */
 export interface Flow {
@@ -35,7 +36,7 @@ export function layout(data: MapData | undefined, position: (code: string) => [n
 }
 
 /** Curve that leaves room for its arrow head at the target. */
-function curve({ a, b, kind }: Flow): { d: string; head: string } {
+function curve({ a, b, kind }: Flow): { d: string; head: string; len: number; c: [number, number]; end: [number, number] } {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]], len = Math.hypot(dx, dy) || 1;
   const bend = (kind === "claim" ? 0.12 : 0.24) * len * (dx < 0 ? -1 : 1);
   const c: [number, number] = [(a[0] + b[0]) / 2 + (dy / len) * bend, (a[1] + b[1]) / 2 - (dx / len) * bend];
@@ -43,6 +44,7 @@ function curve({ a, b, kind }: Flow): { d: string; head: string } {
   const tip = [b[0] - ux * 2.5, b[1] - uy * 2.5], base = [tip[0]! - ux * 6, tip[1]! - uy * 6];
   const f = (n: number) => n.toFixed(1);
   return {
+    len, c, end: [base[0]!, base[1]!],
     d: `M${f(a[0])} ${f(a[1])}Q${f(c[0])} ${f(c[1])} ${f(base[0]!)} ${f(base[1]!)}`,
     head: `M${f(tip[0]!)} ${f(tip[1]!)}L${f(base[0]! - uy * 2.6)} ${f(base[1]! + ux * 2.6)}L${f(base[0]! + uy * 2.6)} ${f(base[1]! - ux * 2.6)}Z`,
   };
@@ -61,7 +63,6 @@ export function FlowLayer({ flows, hubs, k, focus, active, onHover, onPick }: { 
           <g key={f.key} opacity={s === null ? 0.9 : s ? 1 : 0.1} className="cursor-pointer transition-opacity" onMouseEnter={() => onHover(f.key)} onMouseLeave={() => onHover(null)} onClick={() => onPick(f.key)}>
             <title>{summary(f)}</title>
             <path d={d} fill="none" stroke={color} strokeWidth={w} strokeOpacity={0.7} strokeDasharray={f.kind === "target" ? `${3 / k} ${2.5 / k}` : undefined} />
-            <path d={d} pathLength={100} fill="none" stroke="#fff" strokeOpacity={0.9} strokeWidth={w * 1.35} strokeLinecap="round" className="flow-pulse" style={{ animationDelay: `${-(i % 9) * 0.37}s` }} />
             <path d={head} fill={color} />
             <path d={d} fill="none" stroke="transparent" strokeWidth={9 / k} />
           </g>
@@ -76,6 +77,59 @@ export function FlowLayer({ flows, hubs, k, focus, active, onHover, onPick }: { 
       ))}
     </g>
   );
+}
+
+/**
+ * Arrows that travel from the origin to the target with a fading trail. They are drawn on their own canvas, so the map with
+ * its thousands of points is not painted again for every frame. They show a direction, not the time or number of attacks.
+ */
+export function TravelLayer({ flows, width, height, transform: { k, x, y }, focus, active, className }: { flows: Flow[]; width: number; height: number; transform: { k: number; x: number; y: number }; focus: string | null; active: string | null; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const start = useRef<number | null>(null);
+  useEffect(() => {
+    const canvas = ref.current, g = canvas?.getContext("2d");
+    if (!canvas || !g) return;
+    const top = Math.max(...flows.map((f) => f.count), 1);
+    const arrows = flows.flatMap((f, i) => {
+      const { len, c, end } = curve(f), strong = active ? f.key === active : !focus || touches(f, focus);
+      const n = len > 170 && f.count > 1 ? 2 : 1, time = Math.min(6, Math.max(2.4, len / 75)) * 1000;
+      return Array.from({ length: n }, (_, j) => ({ a: f.a, c, end, time, shift: ((i * 0.61) % 1) + j / n, color: FLOW_COLOR[f.kind], w: 0.9 + 1.5 * Math.sqrt(f.count / top), trail: Math.min(0.3, 34 / len), alpha: strong ? 1 : 0.1 }));
+    });
+    let frame = 0, last = 0;
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < 30) return; // about 30 pictures a second are enough
+      last = now;
+      start.current ??= now;
+      const ratio = Math.min(devicePixelRatio || 1, 2), [cw, ch] = [canvas.clientWidth, canvas.clientHeight];
+      if (canvas.width !== Math.round(cw * ratio) || canvas.height !== Math.round(ch * ratio)) { canvas.width = Math.round(cw * ratio); canvas.height = Math.round(ch * ratio); }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      const fit = Math.min(cw / width, ch / height); // the same fit as the SVG below
+      g.setTransform(fit * ratio, 0, 0, fit * ratio, ((cw - width * fit) / 2) * ratio, ((ch - height * fit) / 2) * ratio);
+      g.lineCap = "round";
+      for (const m of arrows) {
+        const t = ((now - start.current) / m.time + m.shift) % 1;
+        const at = (u: number): [number, number] => [0, 1].map((n) => ((1 - u) ** 2 * m.a[n]! + 2 * u * (1 - u) * m.c[n]! + u ** 2 * m.end[n]!) * k + (n ? y : x)) as [number, number];
+        const fade = m.alpha * Math.min(1, t / 0.06, (1 - t) / 0.05), w = m.w;
+        let from = at(Math.max(0, t - m.trail));
+        for (let n = 1; n <= 8; n++) {
+          const to = at(Math.max(0, t - m.trail * (1 - n / 8)));
+          g.beginPath(); g.moveTo(...from); g.lineTo(...to);
+          g.strokeStyle = m.color; g.globalAlpha = fade * 0.4 * (n / 8); g.lineWidth = w * 3.2; g.stroke();
+          g.strokeStyle = "#fff"; g.globalAlpha = fade * 0.9 * (n / 8) ** 2; g.lineWidth = w * 1.2; g.stroke();
+          from = to;
+        }
+        const [px, py] = at(t), [qx, qy] = at(Math.min(1, t + 0.01)), [rx, ry] = at(Math.max(0, t - 0.01)), angle = Math.atan2(qy - ry, qx - rx), size = 1 + w * 0.22;
+        const point = (u: number, v: number): [number, number] => [px + (u * Math.cos(angle) - v * Math.sin(angle)) * size, py + (u * Math.sin(angle) + v * Math.cos(angle)) * size];
+        g.beginPath(); g.moveTo(...point(5, 0)); g.lineTo(...point(-4, 3.6)); g.lineTo(...point(-2, 0)); g.lineTo(...point(-4, -3.6)); g.closePath();
+        g.globalAlpha = fade; g.fillStyle = "#fff"; g.fill(); g.strokeStyle = m.color; g.lineWidth = 0.9; g.stroke();
+      }
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [flows, width, height, k, x, y, focus, active]);
+  return <canvas ref={ref} aria-hidden data-arrows={flows.length} className={cn("pointer-events-none", className)} />;
 }
 
 const NOTE = {

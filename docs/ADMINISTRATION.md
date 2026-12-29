@@ -64,4 +64,6 @@ Keep the host patched, publish only the HTTPS port, and rebuild the images regul
   longer period named on them, for example 90 days for campaigns.
 - **Auto refresh** (off, 30s, 1m, 5m or custom from 10 seconds to 24 hours) reloads what is stored. How often new
   intelligence arrives depends on the sync frequency in Intelligence Sources. A hidden browser tab waits until it is shown.
-- Both choices and the opened or closed sidebar groups are remembered per browser.
+- **Moving arrows** on the map show the direction of a claim or a target, not a live attack. The pause button on the map stops
+  them. They move even when the operating system asks for reduced motion, because the map has its own switch.
+- These choices and the opened or closed sidebar groups are remembered per browser.
