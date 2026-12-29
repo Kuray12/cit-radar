@@ -522,6 +522,10 @@ def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: s
                 {"role": "system", "content": system},
                 {"role": "user", "content": f"{render(items, 14000)}\n\nQuestion: {ask}"}], temperature=0)  # fmt: skip
             text = re.sub(r"<think>.*?</think>", "", result.text, flags=re.S)
+            if not text.strip():
+                why = ("the model used up the maximum output tokens before it wrote an answer; raise that limit in AI Settings"
+                       if result.truncated else "the model returned an empty answer")  # fmt: skip
+                return {"used": False, "model": f"{model.provider.name} / {model.name}", "reason": why}
             if lang != "id" or is_indonesian(text):
                 break
         else:

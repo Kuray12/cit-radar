@@ -99,7 +99,7 @@ T = {  # English, Indonesian
     "deadline": ("Deadline", "Tenggat"), "due_critical": ("24–72 hours", "24–72 jam"), "due_high": ("7 days", "7 hari"), "due_medium": ("30 days", "30 hari"), "due_low": ("Next maintenance", "Pemeliharaan berikutnya"),
     "plan": ("The deadlines are suggestions by CIT RADAR. Adjust them to the policy and exposure of your organization.", "Tenggat adalah saran CIT RADAR. Sesuaikan dengan kebijakan dan tingkat paparan organisasi Anda."),
     "mitigation": ("Mitigation Recommendations", "Rekomendasi Mitigasi"), "list": ("Finding List", "Daftar Temuan"), "details": ("Finding Details", "Rincian Temuan"),
-    "checks": ("Report Validation", "Validasi Laporan"), "check": ("Check", "Pemeriksaan"), "detail": ("Detail", "Keterangan"), "reports": ("External Reports", "Laporan Rujukan"),
+    "detail": ("Detail", "Keterangan"), "reports": ("External Reports", "Laporan Rujukan"),
     "records": ("Source Records", "Catatan Sumber"), "type": ("Type", "Tipe"), "indicator": ("Indicator", "Indikator"), "context": ("Context", "Konteks"),
     "figure": ("Figure", "Gambar"), "of": ("of", "dari"), "trendcap": ("New records per day range, logarithmic scale", "Catatan baru per rentang waktu, skala logaritmik"),
     "g_groups": ("Ransomware groups with the most claims", "Grup ransomware dengan klaim terbanyak"), "g_countries": ("Claimed victims by country", "Klaim korban per negara"),
@@ -122,7 +122,6 @@ T = {  # English, Indonesian
                "Postingan leak site adalah klaim pelaku kejahatan, bukan insiden yang terverifikasi."),
     "scores": ("Activity scores are CIT RADAR scores derived from the listed components. They are not ratings by a source.",
                "Skor aktivitas adalah skor CIT RADAR yang diturunkan dari komponen yang tercantum, bukan penilaian dari sumber."),
-    "noai": ("AI analysis is not included: ", "Analisis AI tidak disertakan: "),
 }  # fmt: skip
 
 
@@ -373,10 +372,6 @@ def build_blocks(content: dict[str, Any]) -> list[tuple]:
                  [[f["id"], f["title"][:150], tr(f["type"], lang), ("sev", f["severity"]), tr(f["confidence"], lang), tr(f["validation_status"], lang)] for f in findings], [14, 58, 28, 22, 24, 28])]  # fmt: skip
         if content["scope"].get("detail") == "detailed":
             out += [("h2", t["details"])] + [("finding", f, t) for f in findings if f["section"] != "subject"]
-    out += [("h2", t["checks"]), ("table", [t["check"], t["result"], t["detail"]],
-             [[tr(c["name"], lang, cap=True), tr("passed" if c["passed"] else "failed", lang), tr(c["detail"], lang)] for c in content["validation"]["checks"]], [34, 24, 116])]  # fmt: skip
-    if not ai["used"]:
-        out.append(("note", t["noai"] + tr(ai["reason"], lang) + "."))
     out += _references(content, t)
     return _numbered(out, lang)
 

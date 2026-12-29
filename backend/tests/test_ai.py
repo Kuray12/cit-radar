@@ -33,7 +33,7 @@ def llm(monkeypatch):
 
     def handler(req: httpx.Request) -> httpx.Response:
         state["seen"].append(json.loads(req.content))
-        body = {"choices": [{"message": {"role": "assistant", "content": state["text"]}, "finish_reason": "stop"}]}
+        body = {"choices": [{"message": {"role": "assistant", "content": state["text"]}, "finish_reason": state.get("finish", "stop")}]}
         return httpx.Response(state["status"], json=body | ({"usage": state["usage"]} if state["usage"] else {}))
 
     monkeypatch.setattr(providers, "make_client", lambda **kw: httpx.Client(transport=httpx.MockTransport(handler)))

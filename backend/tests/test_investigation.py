@@ -302,6 +302,13 @@ def test_model_text_in_the_wrong_language_is_not_used(db, net, investigate, mode
     llm["text"] = ("The group [E1] is a threat and it has the means to attack the network of the target.")
     ai = investigate("APT29").content["ai"]
     assert not ai["used"] and "language" in ai["reason"]
+    llm |= {"text": "", "finish": "length"}
+    report = investigate("APT29")
+    assert not report.content["ai"]["used"] and "maximum output tokens" in report.content["ai"]["reason"]
+    # The checks and the state of the AI analysis are for the analyst on the web page, not for readers of the file.
+    doc = Document(io.BytesIO(next(f.data for f in report.files if f.format == "docx")))
+    text = "\n".join([*(p.text for p in doc.paragraphs), *(c.text for t in doc.tables for c in t._cells)])
+    assert report.validation["checks"] and "Validasi Laporan" not in text and "Pemeriksaan" not in text and "Analisis AI" not in text
 
 
 def test_reports_about_one_subject_agree(db, net, investigate, model, llm):  # noqa: F811
