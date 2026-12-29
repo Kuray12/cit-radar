@@ -205,10 +205,12 @@ def test_model_analysis_cites_findings_and_connectors(db, net, investigate, mode
     cve(db)
     db.commit()
     net({"api.first.org": {"data": [{"cve": CVE, "epss": "0.91", "percentile": "0.99", "date": "2026-12-28"}]}})
-    llm["text"] = "## Apa ini\nCelah yang sudah tercatat [E1]. EPSS telah menjawab [E3]."
+    llm["text"] = "## Jawaban langsung\nCelah ini penting [E1].\n## Apa itu CVE ini?\nCelah yang sudah tercatat [E1]. EPSS telah menjawab [E3]."
     ai = investigate(CVE).content["ai"]
     prompt = llm["seen"][-1]["messages"][-1]["content"]
     assert "connector_answer" in prompt and f"Investigate {CVE}" in prompt and "link_to_subject" in prompt
+    assert "## Ringkasan Analisis" in prompt and "direct answer" not in llm["seen"][-1]["messages"][0]["content"]
+    assert ai["text"].count("## ") == 1 and ai["text"].startswith("## Ringkasan Analisis\n")
     assert ai["used"] and "[F-001]" in ai["text"] and "[FIRST EPSS]" in ai["text"]
     llm["text"] = "Celah ini dipakai oleh APT99999 untuk serangan lewat CVE-2020-1111 [E1]."
     assert investigate(CVE).content["ai"]["used"] is False

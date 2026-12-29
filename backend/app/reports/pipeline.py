@@ -411,6 +411,31 @@ _EN_WORDS = ("the", "and", "of", "to", "with", "is", "are", "in", "for", "by", "
 
 
 # ----------------------------------------------------------------------- 6. AI analysis
+# Section headings of the AI chapter: about one subject, and about a period.
+_SECTIONS = {
+    True: (("Analysis Summary", "Linkage and Correlation", "Impact Analysis", "Recommended Actions", "Intelligence Gaps"),
+           ("Ringkasan Analisis", "Keterkaitan dan Korelasi", "Analisis Dampak", "Tindakan yang Disarankan", "Kesenjangan Informasi")),
+    False: (("Technical Analysis", "Threat Trends", "Impact Analysis", "Recommended Actions"),
+            ("Analisis Teknis", "Tren Ancaman", "Analisis Dampak", "Tindakan yang Disarankan")),
+}  # fmt: skip
+REPORT_STYLE = """
+
+This text is a chapter of a formal report for management and security teams. Write in a formal, neutral, third-person style and in full sentences. Do not address the reader, do not answer as in a chat and do not mention these instructions, a question or the evidence list. Do not ask questions in headings."""
+_CHATTY = re.compile(r"^\s*(?:#{1,6}\s*(?:\*\*)?|\*\*)\s*(?:\d+[.)]\s*)?(?:jawaban (?:langsung|singkat)|direct answer|short answer|apa (?:itu|ini)\b[^:*\n]{0,80}|what (?:it )?is\b[^:*\n]{0,80})\??\s*:?\s*(?:\*\*)?\s*:?\s*$", re.I)
+_CHATTY_START = re.compile(r"^\s*(?:\*\*)?(?:jawaban (?:langsung|singkat)|direct answer|short answer)\s*(?:\*\*)?\s*:\s*(?:\*\*)?\s*", re.I)
+
+
+def formal(text: str, heading: str) -> str:
+    """Models like to answer a report as a chat. Such headings become the one of the first section, once."""
+    out: list[str] = []
+    for line in text.strip().splitlines():
+        line = f"## {heading}" if _CHATTY.match(line) else _CHATTY_START.sub("", line)
+        if line.strip("# *").casefold() == heading.casefold() and any(x.strip("# *").casefold() == heading.casefold() for x in out):
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: str) -> dict[str, Any]:
     if not content["findings"]:
         return {"used": False, "reason": "no findings"}
@@ -438,16 +463,17 @@ def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: s
         items.append({"ref": f"E{len(items) + 1}", "type": "statistic", "title": "Period statistics", "source": "CIT RADAR",
                       "published_at": content["meta"]["end"], "severity": "info", "confidence": "high", "claim": "confirmed",
                       "facts": numbers})  # fmt: skip
-    ask = ("Write the analyst assessment of this report with four Markdown sections: technical assessment, threat trends, "
-           "impact analysis, recommendations. At most 450 words. Cite evidence for every statement.")  # fmt: skip
+    ask = ("Write the analysis chapter of this report. At most 450 words. Cite evidence for every statement.")  # fmt: skip
     if case:
         names = ", ".join(s["value"] for s in case["subjects"])
-        ask = (f"Investigate {names}. Correlate the evidence from the different sources and write five Markdown sections: what it is, "
-               "how it connects to actors, malware, campaigns, indicators and vulnerabilities, impact, recommended actions, and "
+        ask = (f"Investigate {names}. Correlate the evidence from the different sources: describe the subject, "
+               "its links to actors, malware, campaigns, indicators and vulnerabilities, the impact, the recommended actions, and "
                "gaps or contradictions between sources. Describe a connection only when link_to_subject or related states it. "
                "At most 550 words. Cite evidence for every statement.")  # fmt: skip
+    sections = _SECTIONS[bool(case)][int(lang == "id")]
+    ask += " Use exactly these Markdown headings, in this order, and no others: " + ", ".join(f"## {x}" for x in sections) + "."
     system = SYSTEM.format(language="Bahasa Indonesia" if lang == "id" else "English",
-                           assessment="Penilaian" if lang == "id" else "Assessment")  # fmt: skip
+                           assessment="Penilaian" if lang == "id" else "Assessment") + REPORT_STYLE  # fmt: skip
     if lang == "id":
         ask += " Write everything in Bahasa Indonesia, headings included. Tulis seluruh jawaban dalam Bahasa Indonesia."
     text = ""
@@ -463,7 +489,7 @@ def ai_analysis(db: Session, user: User | None, content: dict[str, Any], lang: s
             return {"used": False, "model": f"{model.provider.name} / {model.name}", "reason": "the model's text was discarded because it was not written in the report language"}
     except AiError as exc:
         return {"used": False, "reason": str(exc)}
-    text, check = validate(text, items, "")
+    text, check = validate(formal(text, sections[0]), items, "")
     name = f"{model.provider.name} / {model.name}"
     if check["unsupported_identifiers"] or not check["cited"] or not text:
         reason = ("it named identifiers that are not in the evidence" if check["unsupported_identifiers"]
