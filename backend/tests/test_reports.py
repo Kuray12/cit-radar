@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.db import now
 from app.models import Report, ReportFile, ScheduledReport
-from app.reports import pipeline
+from app.reports import pipeline, render
 from app.worker.main import tick
 from tests.test_intel import cve
 
@@ -80,3 +80,10 @@ def test_leak_links_are_removed():
 
     text = _ONION.sub("[leak link removed]", "Sample: http://pgapyhd5dvytvaxjvfpjmzoroeha6j3h.onion/a.7z now")
     assert text == "Sample: [leak link removed] now"
+
+
+def test_creation_date_has_no_time_and_is_the_local_day():
+    meta = {"language": "id", "start": "2026-12-22T00:00:00+00:00", "end": "2026-12-29T00:00:00+00:00", "generated_by": "SOC"}
+    labels = {k: k for k in ("period", "dates", "generated", "by")}
+    assert dict(render._cover_rows(meta | {"generated_at": "2026-12-29T07:18:00+00:00"}, labels))["generated"] == "29 Des 2026"
+    assert dict(render._cover_rows(meta | {"generated_at": "2026-12-29T22:00:00+00:00"}, labels))["generated"] == "30 Des 2026"

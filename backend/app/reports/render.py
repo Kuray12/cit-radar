@@ -8,6 +8,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
 
 import matplotlib
 
@@ -307,7 +308,7 @@ def _changes(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
         return num(v, lang) if isinstance(v, int) else v or "—"
 
     rows = [[(f"{dossiers[r['subject']]['name']}: " if len(dossiers) > 1 else "") + _FIGURES[r["figure"]][lang == "id"], show(r["before"]), show(r["now"])] for r in changes["rows"]]
-    return [("h2", t["changes"]), ("p", t["changesp"].format(d=day(changes["at"], lang, True))), ("table", [t["aspect"], t["before"], t["nowc"]], rows, [80, 47, 47])]
+    return [("h2", t["changes"]), ("p", t["changesp"].format(d=day(changes["at"], lang, LOCAL))), ("table", [t["aspect"], t["before"], t["nowc"]], rows, [80, 47, 47])]
 
 
 def _scope(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
@@ -531,9 +532,13 @@ def _cell(value: Any, st) -> Paragraph:
     return Paragraph(escape(text), st["cell"])
 
 
+# The day a report was made is printed without a time, so it has to be the reader's day: 05:00 in Jakarta is still yesterday in UTC.
+LOCAL = ZoneInfo("Asia/Jakarta")
+
+
 def _cover_rows(m: dict[str, Any], t: dict[str, str]) -> list[tuple[str, str]]:
     lang = m["language"]
-    return [(t["dates" if "subjects" in m else "period"], f"{day(m['start'], lang)} – {day(m['end'], lang)}"), (t["generated"], day(m["generated_at"], lang, True)),
+    return [(t["dates" if "subjects" in m else "period"], f"{day(m['start'], lang)} – {day(m['end'], lang)}"), (t["generated"], day(m["generated_at"], lang, LOCAL)),
             (t["by"], m["generated_by"])]  # fmt: skip
 
 

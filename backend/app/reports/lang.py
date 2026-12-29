@@ -5,7 +5,7 @@ Names, titles, product names, MITRE ATT&CK technique names and quotations are ne
 
 import gettext
 import re
-from datetime import datetime
+from datetime import datetime, tzinfo
 from functools import cache
 from typing import Any
 
@@ -145,12 +145,14 @@ def country_by_name(name: str, lang: str) -> str:
     return next((country(c.alpha_2, lang) for c in pycountry.countries if country_name(c.alpha_2) == name), name)
 
 
-def day(value: Any, lang: str, clock: bool = False) -> str:
+def day(value: Any, lang: str, zone: tzinfo | None = None) -> str:
     d: datetime | None = parse_dt(value)
     if not d:
         return "—"
+    if zone:
+        d = d.astimezone(zone)
     month = MONTHS[d.month] if lang == "id" else d.strftime("%b")
-    return f"{d.day:02d} {month} {d.year}" + (f" {d:%H:%M} UTC" if clock else "")
+    return f"{d.day:02d} {month} {d.year}"
 
 
 def num(value: float, lang: str) -> str:
