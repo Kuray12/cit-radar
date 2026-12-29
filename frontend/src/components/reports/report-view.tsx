@@ -43,14 +43,10 @@ function FindingCard({ f }: { f: Finding }) {
   );
 }
 
-const LOOKUP: Record<string, string> = { found: "text-healthy", error: "text-critical", not_found: "text-soft", skipped: "text-dim" };
 function Case({ data }: { data: Investigation }) {
   const linked = Object.entries(data.linked).sort((a, b) => b[1].linked - a[1].linked);
   return (
     <>
-      {data.lookups.length > 0 && <Panel title={t("Connector answers")}><DataTable rows={data.lookups} rowKey={(x) => `${x.source}:${x.subject}:${x.detail}`} columns={[
-        { key: "s", head: t("Source"), cell: (x) => (safeUrl(x.url) ? <ExtLink href={safeUrl(x.url)}>{x.source}</ExtLink> : x.source) }, { key: "q", head: t("Subject"), cell: (x) => <span className="break-all">{x.subject}</span> },
-        { key: "r", head: t("Result"), cell: (x) => <span className={LOOKUP[x.status]}>{human(x.status)}</span> }, { key: "d", head: t("Answer"), cell: (x) => x.detail }]} /></Panel>}
       {linked.length > 0 && <Panel title={t("Directly linked records")}><ul className="flex flex-wrap gap-2 text-[13px]">{linked.map(([k, v]) => <li key={k} className="rounded border border-line px-2.5 py-1">{human(k)} <span className="font-semibold">{v.linked}</span>{v.shown < v.linked && <span className="text-dim"> {tx("({0} in this report)", v.shown)}</span>}</li>)}</ul></Panel>}
       {data.timeline.length > 0 && <Panel title={t("Timeline")}><ol className="space-y-1.5 text-[13px]">{data.timeline.map((e, i) => <li key={i} className="grid grid-cols-[84px_minmax(0,1fr)] gap-3"><time className="text-dim">{day(e.date)}</time><span><span className="text-soft">{e.event}:</span> {e.title} <span className="text-xs text-dim">{e.finding}</span></span></li>)}</ol></Panel>}
     </>

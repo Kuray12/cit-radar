@@ -16,7 +16,7 @@ import itertools
 
 import matplotlib.pyplot as plt
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -54,7 +54,9 @@ from app.reports.lang import country, country_by_name, day, num, tr
 
 ASSETS = Path(__file__).parent / "assets"
 _FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-NAVY, CYAN, BLUE, INK, MUTED = "#04101f", "#00a8cc", "#0b6fd6", "#14202e", "#5b6b7d"
+# Colours of the CLARUS logo: blue and yellow, with a dark blue for headings and table heads.
+NAVY, CYAN, BLUE, YELLOW, INK, MUTED = "#0a3556", "#0080c6", "#0069a8", "#ffcb31", "#14202e", "#5b6b7d"
+CLARUS, BRAND = ASSETS / "logo-clarus.png", f"CLARUS {APP_NAME}"
 SEV = {"critical": "#d92d3a", "high": "#e8710a", "medium": "#c79a00", "low": "#1c7ed6", "info": "#0891b2", "unrated": "#6b7280"}
 MIME = {"pdf": "application/pdf", "json": "application/json",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}  # fmt: skip
@@ -75,7 +77,7 @@ T = {  # English, Indonesian
     "malware": ("Malware and Tools", "Malware dan Tool"), "news": ("Related News", "Berita Terkait"),
     "subject": ("Subject of the Investigation", "Subjek Investigasi"), "subjects": ("Subject", "Subjek"),
     "timeline": ("Timeline", "Linimasa"), "date": ("Date", "Tanggal"), "event": ("Event", "Peristiwa"),
-    "graph": ("Correlation Graph", "Graf Korelasi"), "answers": ("Connector Answers", "Jawaban Konektor"),
+    "graph": ("Correlation Graph", "Graf Korelasi"),
     "dates": ("Evidence dates", "Rentang bukti"),
     "graphnote": ("Numbers are finding IDs. A dotted line is a low-confidence link.",
                   "Angka adalah ID temuan. Garis putus-putus adalah relasi berkeyakinan rendah."),
@@ -270,9 +272,6 @@ def _case_blocks(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
         out += [("h1", t["correlation"]), ("table", [t["record"], t["linked"], t["shown"]],
                  [[tr(k, lang, cap=True), str(v["linked"]), str(v["shown"])] for k, v in case["linked"].items()], [80, 47, 47]),
                 ("chart", chart_graph(findings, lang), f"{t['graph']}. {t['graphnote']}", 185)]  # fmt: skip
-    if case["lookups"]:
-        out += [("h1", t["answers"]), ("table", [t["source"], t["subjects"], t["result"], t["answer"]],
-                 [[x["source"], x["subject"][:60], tr(x["status"], lang), tr(x["detail"][:240], lang)] for x in case["lookups"]], [36, 38, 26, 74])]  # fmt: skip
     return out
 
 
@@ -538,81 +537,94 @@ class _Doc(BaseDocTemplate):
 
     def _cover(self, c, _doc):
         w, h = A4
-        m, t, lang = self.meta, self.t, self.meta["language"]
+        m, t = self.meta, self.t
         cover = m.get("cover") or {}
         c.saveState()
-        c.setFillColor(NAVY)
-        c.rect(0, 0, w, h, stroke=0, fill=1)
-        c.setStrokeColor(colors.HexColor("#0f3a5c"))
-        for r in range(60, 420, 45):
-            c.circle(w - 40, h - 60, r, stroke=1, fill=0)
-        logo = ASSETS / "logo-lockup.png"
-        if logo.exists():
-            c.drawImage(str(logo), 22 * mm, h - 82 * mm, width=74 * mm, height=50 * mm, mask="auto", preserveAspectRatio=True, anchor="sw")
-        c.setFillColor(colors.HexColor("#00d4ff"))
+        c.setStrokeColor(CYAN)
+        c.setLineWidth(2.2)
+        c.rect(9 * mm, 9 * mm, w - 18 * mm, h - 18 * mm, stroke=1, fill=0)
+        c.setStrokeColor(YELLOW)
+        c.setLineWidth(0.9)
+        c.rect(11 * mm, 11 * mm, w - 22 * mm, h - 22 * mm, stroke=1, fill=0)
+        c.drawImage(str(CLARUS), 22 * mm, h - 62 * mm, width=66 * mm, height=34 * mm, mask="auto", preserveAspectRatio=True, anchor="sw")
+        self._corner(c, w - 18 * mm, h - 21 * mm)
+        c.setFillColor(CYAN)
         c.setFont("Body-Bold", 10)
         c.drawString(22 * mm, h - 104 * mm, m["category_label"].upper())
         text = cover.get("headline") or m["title"]
         size = 34 if len(text) < 22 else 24
-        p = Paragraph(escape(text[:200]), ParagraphStyle("cv", fontName="Body-Bold", fontSize=size, leading=size * 1.3, textColor=colors.white, wordWrap="CJK" if " " not in text else None))
+        p = Paragraph(escape(text[:200]), ParagraphStyle("cv", fontName="Body-Bold", fontSize=size, leading=size * 1.3, textColor=colors.HexColor(NAVY), wordWrap="CJK" if " " not in text else None))
         _, ph = p.wrap(w - 44 * mm, 90 * mm)
         y = h - 110 * mm - ph
         p.drawOn(c, 22 * mm, y)
         if cover.get("subtitle"):
-            sub = Paragraph(escape(cover["subtitle"][:260]), ParagraphStyle("cs", fontName="Body-Italic", fontSize=10, leading=14.5, textColor=colors.HexColor("#a9c0d6")))
+            sub = Paragraph(escape(cover["subtitle"][:260]), ParagraphStyle("cs", fontName="Body-Italic", fontSize=10, leading=14.5, textColor=colors.HexColor(MUTED)))
             _, sh = sub.wrap(w - 44 * mm, 40 * mm)
             sub.drawOn(c, 22 * mm, y - 4 * mm - sh)
         kpis = cover.get("kpis") or []
         if kpis:
             left, top, width = 22 * mm, 103 * mm, (w - 44 * mm) / len(kpis)
-            c.setFillColor(colors.HexColor("#0a1d33"))
-            c.setStrokeColor(colors.HexColor("#17527a"))
+            c.setFillColor(colors.HexColor("#eef6fb"))
+            c.setStrokeColor(CYAN)
             c.roundRect(left, top - 24 * mm, w - 44 * mm, 24 * mm, 5, stroke=1, fill=1)
             for i, (value, label) in enumerate(kpis):
                 x = left + width * (i + 0.5)
                 size = min(19, 19 * (width - 8) / max(pdfmetrics.stringWidth(value, "Body-Bold", 19), 1))
-                c.setFillColor(colors.HexColor("#00d4ff"))
+                c.setFillColor(BLUE)
                 c.setFont("Body-Bold", size)
                 c.drawCentredString(x, top - 12 * mm, value)
-                c.setFillColor(colors.HexColor("#a9c0d6"))
+                c.setFillColor(MUTED)
                 size = min(7.5, 7.5 * (width - 6) / max(pdfmetrics.stringWidth(label, "Body", 7.5), 1))
                 c.setFont("Body", size)
                 c.drawCentredString(x, top - 19 * mm, label)
         y = 66 * mm
         for k, v in _cover_rows(m, t):
             c.setFont("Body", 8.5)
-            c.setFillColor(colors.HexColor("#7f9bb5"))
+            c.setFillColor(MUTED)
             c.drawString(22 * mm, y, k)
-            c.setFillColor(colors.white)
+            c.setFillColor(INK)
             c.drawString(62 * mm, y, str(v)[:80])
             y -= 7 * mm
-        c.setStrokeColor(colors.HexColor("#00d4ff"))
-        c.line(22 * mm, 40 * mm, w - 22 * mm, 40 * mm)
+        self._rule(c, 22 * mm, w - 22 * mm, 40 * mm)
         c.setFont("Body-Bold", 9)
-        c.setFillColor(colors.HexColor("#ffb454"))
+        c.setFillColor(SEV["high"])
         c.drawString(22 * mm, 32 * mm, m["classification"])
-        c.setFont("Body", 7.5)
-        c.setFillColor(colors.HexColor("#7f9bb5"))
-        c.drawString(22 * mm, 25 * mm, f"{APP_NAME}  |  {day(m['generated_at'], lang)}")
+        c.setFont("Body-Bold", 8)
+        c.setFillColor(NAVY)
+        c.drawString(22 * mm, 25 * mm, BRAND)
         c.restoreState()
+
+    @staticmethod
+    def _corner(c, right: float, y: float) -> None:
+        """The small CIT RADAR mark in the upper right corner."""
+        c.setFont("Body-Bold", 7)
+        c.setFillColor(NAVY)
+        c.drawRightString(right, y, APP_NAME)
+        c.drawImage(str(ASSETS / "logo-mark.png"), right - pdfmetrics.stringWidth(APP_NAME, "Body-Bold", 7) - 6 * mm, y - 1.3 * mm, width=5 * mm, height=5 * mm, mask="auto")
+
+    @staticmethod
+    def _rule(c, left: float, right: float, y: float) -> None:
+        """Blue line that starts with a yellow part, as in the logo."""
+        for x0, x1, color in ((left, right, CYAN), (left, left + 22 * mm, YELLOW)):
+            c.setStrokeColor(color)
+            c.setLineWidth(1.4)
+            c.line(x0, y, x1, y)
 
     def _page(self, c, _doc):
         w, h = A4
         c.saveState()
-        mark = ASSETS / "logo-mark.png"
-        if mark.exists():
-            c.drawImage(str(mark), 18 * mm, h - 16.5 * mm, width=7 * mm, height=7 * mm, mask="auto")
-        c.setFont("Body-Bold", 8.5)
-        c.setFillColor(NAVY)
-        c.drawString(27 * mm, h - 14 * mm, APP_NAME)
+        c.drawImage(str(CLARUS), 18 * mm, h - 17 * mm, width=22 * mm, height=10.5 * mm, mask="auto", preserveAspectRatio=True, anchor="sw")
+        self._corner(c, w - 18 * mm, h - 10.5 * mm)
         c.setFont("Body", 7.5)
         c.setFillColor(MUTED)
-        c.drawRightString(w - 18 * mm, h - 14 * mm, self.meta["title"][:80])
-        c.setStrokeColor(CYAN)
-        c.line(18 * mm, h - 18 * mm, w - 18 * mm, h - 18 * mm)
-        c.drawString(18 * mm, 11 * mm, self.meta["classification"])
-        c.drawCentredString(w / 2, 11 * mm, day(self.meta["generated_at"], self.meta["language"], True))
-        c.drawRightString(w - 18 * mm, 11 * mm, f"{self.t['page']} {c.getPageNumber()} {self.t['of']} {max(self._last, c.getPageNumber())}")
+        c.drawRightString(w - 18 * mm, h - 16 * mm, self.meta["title"][:80])
+        self._rule(c, 18 * mm, w - 18 * mm, h - 19 * mm)
+        self._rule(c, 18 * mm, w - 18 * mm, 15 * mm)
+        c.drawCentredString(w / 2, 10 * mm, self.meta["classification"])
+        c.drawRightString(w - 18 * mm, 10 * mm, f"{self.t['page']} {c.getPageNumber()} {self.t['of']} {max(self._last, c.getPageNumber())}")
+        c.setFont("Body-Bold", 7.5)
+        c.setFillColor(NAVY)
+        c.drawString(18 * mm, 10 * mm, BRAND)
         c.restoreState()
 
     def afterFlowable(self, flowable):
@@ -713,6 +725,22 @@ def render_pdf(content: dict[str, Any], blocks: list[tuple]) -> bytes:
 
 
 # ----------------------------------------------------------------------- DOCX
+def _borders(tag: str, sides: tuple[str, ...], size: int, space: int):
+    out = OxmlElement(tag)
+    for side in sides:
+        e = OxmlElement(f"w:{side}")
+        for k, v in (("val", "single"), ("sz", str(size)), ("space", str(space)), ("color", CYAN[1:])):
+            e.set(qn(f"w:{k}"), v)
+        out.append(e)
+    return out
+
+
+def _line(par, side: str) -> None:
+    """A blue line above or below a header or footer paragraph."""
+    ppr = par._p.get_or_add_pPr()
+    ppr.insert_element_before(_borders("w:pBdr", (side,), 10, 4), "w:shd", "w:tabs", "w:suppressAutoHyphens", "w:spacing", "w:ind", "w:jc", "w:rPr")
+
+
 def _field(par, code: str) -> None:
     for kind, text in (("begin", None), (None, code), ("end", None)):
         run = par.add_run()
@@ -765,9 +793,7 @@ def render_docx(content: dict[str, Any], blocks: list[tuple]) -> bytes:
     sec.page_width, sec.page_height = Mm(210), Mm(297)
     sec.left_margin = sec.right_margin = Mm(18)
     sec.different_first_page_header_footer = True
-    logo = ASSETS / "logo-lockup-light.png"
-    if logo.exists():
-        d.add_picture(str(logo), width=Mm(70))
+    d.add_picture(str(CLARUS), width=Mm(66))
     p = d.add_paragraph()
     p.paragraph_format.space_before = Pt(90)
     r = p.add_run(meta["category_label"].upper())
@@ -796,12 +822,36 @@ def render_docx(content: dict[str, Any], blocks: list[tuple]) -> bytes:
     upd.set(qn("w:val"), "true")
     d.settings.element.append(upd)
     d.add_page_break()
-    sec.header.paragraphs[0].text = f"{APP_NAME}\t\t{meta['title'][:70]}"
-    foot = sec.footer.paragraphs[0]
-    foot.add_run(f"{meta['classification']}\t{day(meta['generated_at'], lang, True)}\t{t['page']} ")
-    _field(foot, "PAGE")
-    foot.add_run(f" {t['of']} ")
-    _field(foot, "NUMPAGES")
+    width = sec.page_width - sec.left_margin - sec.right_margin
+    for header, footer, first in ((sec.first_page_header, sec.first_page_footer, True), (sec.header, sec.footer, False)):
+        head = header.paragraphs[0]
+        head.paragraph_format.tab_stops.clear_all()
+        head.style = d.styles["Normal"]  # the header style has its own tab stops
+        head.paragraph_format.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
+        if not first:
+            head.add_run().add_picture(str(CLARUS), width=Mm(22))
+        head.add_run("\t")
+        head.add_run().add_picture(str(ASSETS / "logo-mark.png"), width=Mm(5))
+        run = head.add_run(f" {APP_NAME}")
+        run.bold, run.font.size, run.font.color.rgb = True, Pt(7.5), RGBColor.from_string(NAVY[1:])
+        foot = footer.paragraphs[0]
+        foot.style = d.styles["Normal"]
+        foot.paragraph_format.tab_stops.add_tab_stop(int(width / 2), WD_TAB_ALIGNMENT.CENTER)
+        foot.paragraph_format.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
+        foot.add_run(BRAND).bold = True
+        if not first:
+            _line(head, "bottom")
+            _line(foot, "top")
+            foot.add_run(f"\t{meta['classification']}\t{t['page']} ")
+            _field(foot, "PAGE")
+            foot.add_run(f" {t['of']} ")
+            _field(foot, "NUMPAGES")
+        for run in foot.runs:
+            run.font.size = Pt(8)
+    border = _borders("w:pgBorders", ("top", "left", "bottom", "right"), 18, 20)
+    border.set(qn("w:offsetFrom"), "page")
+    border.set(qn("w:display"), "firstPage")
+    sec._sectPr.find(qn("w:pgMar")).addnext(border)
 
     def table(head, rows, widths):
         tb = d.add_table(rows=1, cols=len(head), style="Light Grid Accent 1")

@@ -131,8 +131,9 @@ def test_unknown_cve_is_fetched_correlated_and_reported(db, net, investigate):
     files = {f.format: f for f in db.scalars(select(ReportFile))}
     assert set(files) == {"pdf", "docx"} and files["pdf"].data.startswith(b"%PDF")
     doc = Document(io.BytesIO(files["docx"].data))
+    assert doc.sections[0].footer.paragraphs[0].text.startswith("CLARUS CIT RADAR")
     body = "\n".join(p.text for p in doc.paragraphs) + "".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
-    assert "Jawaban Konektor" in body and "GHSA-aaaa-bbbb-cccc" in body
+    assert "Jawaban Konektor" not in body and "GHSA-aaaa-bbbb-cccc" in body
 
 
 def test_graph_goes_two_steps_and_not_through_shared_tools(db, net, investigate):

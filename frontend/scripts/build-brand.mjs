@@ -141,8 +141,6 @@ write("brand/og-image.png", await sharp(bg).resize(1200, 630, { fit: "cover" }).
 
 // Report assets are used by the PDF and DOCX generator.
 const assets = resolve(root, "../backend/app/reports/assets");
-writeFileSync(resolve(assets, "logo-lockup.png"), await png(lockup(true), 1000, 560));
-writeFileSync(resolve(assets, "logo-lockup-light.png"), await png(lockup(false), 1000, 560));
 writeFileSync(resolve(assets, "logo-mark.png"), await png(favicon, 256, 256));
 
 // City positions for the map's base layer: texture only, never presented as threat data.
