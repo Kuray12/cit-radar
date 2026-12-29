@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import now
 from app.ingest import actors, threats, vulns
-from app.ingest.base import ConnectorError, Context, source_count
+from app.ingest.base import ConnectorError, Context, clean, source_count
 from app.models import AppSetting, IntelligenceSource, SourceSyncLog
 from app.net import FetchError, probe
 from app.notify import notify
@@ -249,8 +249,8 @@ def test_connection(source: IntelligenceSource) -> dict[str, Any]:
         case "misp_feed":
             req["url"] = f"{url}/manifest.json"
         case "opencti":
-            req |= {"url": f"{url}/graphql", "method": "POST", "json": {"query": "{ about { version } }"},
-                    "headers": bearer}  # fmt: skip
+            req |= {"url": actors.opencti_url(source.endpoint), "method": "POST", "headers": bearer, "with_content": True,
+                    "json": {"query": actors.OPENCTI_TEST, "variables": {"types": ["Intrusion-Set", "Malware", "Indicator"]}}}  # fmt: skip
         case "geoip":
             req["url"] = source.endpoint.replace("{month}", f"{now():%Y-%m}")
         case "taxii":
@@ -261,6 +261,11 @@ def test_connection(source: IntelligenceSource) -> dict[str, Any]:
     if source.kind in ("misp", "opencti"):
         req["verify"] = source.config.get("verify_tls", True)
     try:
-        return probe(**req)
-    except FetchError as exc:
+        result = probe(**req)
+        if source.kind == "opencti":
+            data = actors.opencti_data(result.pop("content"))
+            result |= {"version": clean((data.get("about") or {}).get("version"), 40),
+                       "signed_in_as": clean((data.get("me") or {}).get("name"), 80)}  # fmt: skip
+        return result
+    except (ConnectorError, FetchError) as exc:
         raise ConnectorError(safe_message(exc, key or None)) from exc

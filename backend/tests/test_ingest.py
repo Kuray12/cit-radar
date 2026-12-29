@@ -1,5 +1,6 @@
 """Connectors run against recorded payload shapes. No test contacts a real source."""
 
+import json
 from datetime import timedelta
 
 import httpx
@@ -8,12 +9,22 @@ from sqlalchemy import func, select
 
 from app.db import now
 from app.ingest import base, registry
-from app.ingest.actors import _lookup, save_misp_event
+from app.ingest.actors import _lookup, opencti_url, save_misp_event
 from app.ingest.base import ConnectorError, Context
 from app.ingest.registry import run_sync
 from app.ingest.threats import detect_brand, find_duplicate, incident_kind, ioc_type_of, title_key
 from app.ingest.vulns import normalize_nvd
-from app.models import Campaign, Ioc, KevEntry, Notification, SourceRecord, SourceSyncLog, Vulnerability
+from app.models import (
+    Campaign,
+    IntelRelationship,
+    Ioc,
+    KevEntry,
+    Notification,
+    SourceRecord,
+    SourceSyncLog,
+    Vulnerability,
+)
+from app.security import decrypt, encrypt
 from app.worker.main import run_job, tick
 
 NVD = {
@@ -177,3 +188,64 @@ def test_worker_returns_its_jobs_when_it_stops(db):
     db.expire_all()
     job = db.scalar(select(Job))
     assert (job.status, job.attempts) == ("queued", 0) and claim(db, "other:1:0") is not None
+
+
+# ----------------------------------------------------------------------- OpenCTI
+REFUSED = {"errors": [{"message": "You must be logged in to do this.", "extensions": {"code": "AUTH_REQUIRED"}}], "data": None}
+
+
+def octi_page(*objects, more=False):
+    return {"data": {"page": {"pageInfo": {"hasNextPage": more, "endCursor": "c"},
+                              "edges": [{"node": {"toStix": json.dumps(o)}} for o in objects]}}}  # fmt: skip
+
+
+@pytest.fixture
+def opencti(db, source):
+    s = source("opencti")
+    s.endpoint, s.api_key_enc, s.enabled = "https://octi.example", encrypt("token-1"), True
+    db.commit()
+    return s
+
+
+def test_opencti_relationships_connect_objects_of_different_pages(db, opencti, feed):
+    when = {"modified": "2026-12-01T00:00:00Z", "created": "2026-12-01T00:00:00Z"}
+    actor = {"type": "intrusion-set", "id": "intrusion-set--1", "name": "Test Bear", **when}
+    malware = {"type": "malware", "id": "malware--1", "name": "TestLoader", **when}
+    ioc = {"type": "indicator", "id": "indicator--1", "name": "c2", "pattern": "[domain-name:value = 'c2.example.net']", "confidence": 80, **when}
+    uses = {"type": "relationship", "id": "relationship--1", "relationship_type": "uses", "source_ref": actor["id"], "target_ref": malware["id"], **when}
+    points = {"type": "relationship", "id": "relationship--2", "relationship_type": "indicates", "source_ref": ioc["id"], "target_ref": malware["id"], **when}
+    feed(octi_page(actor, more=True), octi_page(malware), octi_page(), octi_page(ioc), octi_page(uses, points))
+    run_sync(db, opencti.id)
+    kinds = set(db.scalars(select(IntelRelationship.rel_type).where(IntelRelationship.basis == "stix_relationship")))
+    assert opencti.status == "connected" and kinds == {"uses", "indicates"}
+
+
+def test_opencti_refusal_is_reported_by_the_test_and_by_the_sync(db, opencti, feed, monkeypatch, sign_in):
+    answer = lambda body: monkeypatch.setattr(registry, "probe", lambda **_: {  # noqa: E731
+        "status_code": 200, "latency_ms": 5, "bytes_read": 9, "content": body if isinstance(body, bytes) else json.dumps(body).encode()})  # fmt: skip
+    c = sign_in("administrator")
+    test = lambda: c.post(f"/sources/{opencti.id}/test").json()  # noqa: E731
+    answer(REFUSED)
+    assert test()["ok"] is False and "does not accept this API token" in test()["error"]
+    answer({"errors": [{"message": "You are not allowed to do this.", "extensions": {"code": "FORBIDDEN_ACCESS"}}]})
+    assert "may not read knowledge" in test()["error"]
+    answer(b"<html>")
+    assert "did not answer like OpenCTI" in test()["error"]
+    answer({"data": {"about": {"version": "6.9.0"}, "me": {"name": "radar"}, "stixCoreObjects": {"edges": []}}})
+    assert test() == {"ok": True, "status_code": 200, "latency_ms": 5, "bytes_read": 9, "version": "6.9.0", "signed_in_as": "radar"}
+    feed(REFUSED)
+    with pytest.raises(ConnectorError, match="does not accept this API token"):
+        run_sync(db, opencti.id)
+
+
+def test_masked_key_is_refused_and_pasted_forms_are_accepted(db, opencti, sign_in):
+    c = sign_in("administrator")
+    for masked in ("****P_Gf", "••••••••P_Gf"):
+        r = c.patch(f"/sources/{opencti.id}", json={"api_key": masked})
+        assert r.status_code == 422 and "masked version" in r.json()["detail"]
+    assert c.patch(f"/sources/{opencti.id}", json={"api_key": " Bearer abc_123 "}).status_code == 200
+    db.refresh(opencti)
+    assert decrypt(opencti.api_key_enc) == "abc_123"
+    for pasted in ("https://o.example", "https://o.example/", "https://o.example/graphql", "https://o.example/dashboard/profile/me?x=1"):
+        assert opencti_url(pasted) == "https://o.example/graphql"
+    assert opencti_url("https://o.example/cti/dashboard") == "https://o.example/cti/graphql"

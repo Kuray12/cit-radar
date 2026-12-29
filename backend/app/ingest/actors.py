@@ -313,8 +313,9 @@ _PATTERN = re.compile(r"\[(?:ipv4-addr|ipv6-addr|domain-name|url|email-addr):val
                       r"|\[file:hashes\.(?:'[^']+'|\w+)\s*=\s*'([^']+)'\]")  # fmt: skip
 
 
-def save_stix(ctx: Context, objects: list[dict]) -> None:
-    ids: dict[str, tuple[str, int]] = {}
+def save_stix(ctx: Context, objects: list[dict], ids: dict[str, tuple[str, int]] | None = None) -> None:
+    """Store STIX objects. Pass the same ids for every page, so relationships can reach objects of earlier pages."""
+    ids = {} if ids is None else ids
     for o in objects:
         kind, name = o.get("type"), clean(o.get("name"), 300)
         desc = clean(o.get("description"))
@@ -368,13 +369,13 @@ def sync_taxii(ctx: Context) -> None:
         headers["Authorization"] = "Basic " + base64.b64encode(ctx.api_key.encode()).decode()
     elif ctx.api_key:
         headers["Authorization"] = f"Bearer {ctx.api_key}"
-    base, started = ctx.source.endpoint.rstrip("/"), now()
+    base, started, ids = ctx.source.endpoint.rstrip("/"), now(), {}
     params = {"limit": 500}
     if ctx.source.cursor.get("added_after"):
         params["added_after"] = ctx.source.cursor["added_after"]
     for _page in range(40):
         body = ctx.get(f"{base}/objects/", params=params, headers=headers).json()
-        save_stix(ctx, body.get("objects") or [])
+        save_stix(ctx, body.get("objects") or [], ids)
         ctx.commit()
         if not body.get("more") or not body.get("next"):
             break
@@ -382,25 +383,64 @@ def sync_taxii(ctx: Context) -> None:
     ctx.source.cursor = {"added_after": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
-_OPENCTI_QUERY = """query Export($after: ID) { stixCoreObjects(first: 200, after: $after,
- types: ["Intrusion-Set","Threat-Actor","Campaign","Malware","Tool","Indicator"],
- orderBy: updated_at, orderMode: desc) { pageInfo { hasNextPage endCursor }
+# Read in this order: relationships can only connect objects that are already stored. Each group has its own page limit, so
+# a platform with many indicators does not crowd out its actors and campaigns.
+_OPENCTI_GROUPS = [(["Intrusion-Set", "Threat-Actor", "Campaign", "Malware", "Tool"], 10), (["Vulnerability"], 5), (["Indicator"], 10)]
+_OPENCTI_TYPES = [t for types, _pages in _OPENCTI_GROUPS for t in types]
+_OPENCTI_OBJECTS = """query Objects($after: ID, $types: [String]) { page: stixCoreObjects(first: 200, after: $after, types: $types,
+ orderBy: updated_at, orderMode: desc) { pageInfo { hasNextPage endCursor } edges { node { toStix } } } }"""
+_OPENCTI_RELATIONS = """query Relations($after: ID, $types: [String]) { page: stixCoreRelationships(first: 200, after: $after,
+ fromTypes: $types, toTypes: $types, orderBy: updated_at, orderMode: desc) { pageInfo { hasNextPage endCursor }
  edges { node { toStix } } } }"""
+# Reads one object the same way the synchronization does, so a passed test means that the synchronization can read too.
+OPENCTI_TEST = """query Test($types: [String]) { about { version } me { name }
+ stixCoreObjects(first: 1, types: $types) { edges { node { toStix } } } }"""
+
+
+def opencti_url(endpoint: str) -> str:
+    """GraphQL address, also when a page address such as .../dashboard was pasted."""
+    return re.sub(r"/(?:graphql|dashboard)(?:/.*)?$", "", endpoint.split("?")[0].rstrip("/")) + "/graphql"
+
+
+def opencti_data(content: bytes) -> dict:
+    """OpenCTI answers HTTP 200 also when it refuses a request; the reason is in the body."""
+    import json
+
+    try:
+        body = json.loads(content)
+        errors, data = body.get("errors"), body.get("data")
+    except (ValueError, AttributeError) as exc:
+        raise ConnectorError("This address did not answer like OpenCTI. Enter the address you use to open OpenCTI") from exc
+    if errors:
+        message = clean(errors[0].get("message"), 200)
+        code = str((errors[0].get("extensions") or {}).get("code") or "")
+        if code == "AUTH_REQUIRED" or "logged in" in message:
+            raise ConnectorError(
+                "OpenCTI does not accept this API token. It may be incomplete, expired or revoked, or its user may lack the "
+                "right to use API tokens. Generate a new token in OpenCTI (Profile, API access) and copy it at once: "
+                "the list shows only a masked version")  # fmt: skip
+        if code == "FORBIDDEN_ACCESS" or "not allowed" in message:
+            raise ConnectorError("The OpenCTI token is valid, but its user may not read knowledge. Give the user a role with "
+                                 "the capability Access knowledge")  # fmt: skip
+        raise ConnectorError(f"OpenCTI: {message}")
+    if not isinstance(data, dict):
+        raise ConnectorError("OpenCTI returned an empty answer")
+    return data
 
 
 def sync_opencti(ctx: Context) -> None:
     import json
 
-    after, url = None, f"{ctx.source.endpoint.rstrip('/')}/graphql"
-    for _page in range(10):
-        body = ctx.get(url, method="POST", json={"query": _OPENCTI_QUERY, "variables": {"after": after}},
-                       headers={"Authorization": f"Bearer {ctx.api_key}"},
-                       verify=ctx.source.config.get("verify_tls", True)).json()  # fmt: skip
-        if body.get("errors"):
-            raise ConnectorError(f"OpenCTI: {clean(body['errors'][0].get('message'), 200)}")
-        data = body["data"]["stixCoreObjects"]
-        save_stix(ctx, [json.loads(e["node"]["toStix"]) for e in data["edges"]])
-        ctx.commit()
-        if not data["pageInfo"]["hasNextPage"]:
-            break
-        after = data["pageInfo"]["endCursor"]
+    url, ids = opencti_url(ctx.source.endpoint), {}
+    plan = [(_OPENCTI_OBJECTS, types, pages) for types, pages in _OPENCTI_GROUPS] + [(_OPENCTI_RELATIONS, _OPENCTI_TYPES, 25)]
+    for query, types, pages in plan:
+        after = None
+        for _page in range(pages):
+            page = opencti_data(ctx.get(
+                url, method="POST", json={"query": query, "variables": {"after": after, "types": types}}, timeout=120,
+                headers={"Authorization": f"Bearer {ctx.api_key}"}, verify=ctx.source.config.get("verify_tls", True)).content)["page"]  # fmt: skip
+            save_stix(ctx, [json.loads(e["node"]["toStix"]) for e in page["edges"] if e["node"].get("toStix")], ids)
+            ctx.commit()
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]

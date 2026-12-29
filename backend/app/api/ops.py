@@ -99,6 +99,16 @@ class SourceIn(BaseModel):
 CONFIG_KEYS = {"format", "root", "value_field", "date_field", "malware_field", "entity", "auth_header", "verify_tls", "content"}
 
 
+def _key(value: str) -> str:
+    """Lists of tokens show them masked, for example ****abcd. That is a frequent mistake and can never work."""
+    value = value.strip()
+    if value.lower().startswith("bearer "):
+        value = value[7:].strip()
+    if "***" in value or "•" in value or "…" in value:
+        raise HTTPException(422, "This is the masked version of the key. Generate a new key and copy it when it is shown in full")
+    return value
+
+
 def _config(values: dict[str, Any]) -> dict[str, Any]:
     unknown = set(values) - CONFIG_KEYS
     if unknown or not all(isinstance(v, (str, bool)) and len(str(v)) <= 200 for v in values.values()):
@@ -111,12 +121,12 @@ def create_source(body: SourceIn, request: Request, p: Principal = Depends(requi
     key = f"custom_{slug(body.name)}"[:60]
     if db.scalar(select(IntelligenceSource.id).where(IntelligenceSource.key == key)):
         raise HTTPException(409, "A source with this name already exists")
-    needs_key = body.kind in ("misp", "opencti")
+    needs_key, key_value = body.kind in ("misp", "opencti"), _key(body.api_key or "")
     s = IntelligenceSource(
         key=key, name=body.name, category={"rss": "News", "generic": "IOC"}.get(body.kind, "Platform"), kind=body.kind,
         endpoint=_checked_url(body.endpoint), homepage="", description=CUSTOM_KINDS[body.kind], is_custom=True,
-        auth_required="required" if needs_key else "optional", api_key_enc=encrypt(body.api_key) if body.api_key else None,
-        poll_minutes=body.poll_minutes, config=_config(body.config), enabled=not needs_key or bool(body.api_key))  # fmt: skip
+        auth_required="required" if needs_key else "optional", api_key_enc=encrypt(key_value) if key_value else None,
+        poll_minutes=body.poll_minutes, config=_config(body.config), enabled=not needs_key or bool(key_value))  # fmt: skip
     db.add(s)
     db.flush()
     audit(db, "source.create", user=p.user, request=request, target=s.key)
@@ -136,7 +146,7 @@ def update_source(source_id: int, body: SourcePatch, request: Request, p: Princi
         s.endpoint, s.cursor = new, {}
         changed.append("endpoint")
     if body.api_key is not None:
-        s.api_key_enc = encrypt(body.api_key.strip()) if body.api_key.strip() else None
+        s.api_key_enc = encrypt(key_value) if (key_value := _key(body.api_key)) else None
         changed.append("api_key")
     if body.poll_minutes is not None:
         s.poll_minutes = body.poll_minutes

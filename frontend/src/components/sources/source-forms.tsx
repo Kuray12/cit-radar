@@ -12,6 +12,16 @@ import { Button, Check, DataTable, Empty, ExtLink, Field, Input, KV, Loading, Pa
 
 interface Log { id: number; started_at: string; finished_at: string | null; trigger: string; status: string; created_count: number; updated_count: number; unchanged_count: number; rejected_count: number; error: string | null }
 type Config = Record<string, string | boolean>;
+/** Where to get the key of a source. */
+const KEY_HELP: Record<string, [string, string?]> = {
+  opencti: ["In OpenCTI: Profile, API access, Generate token. Copy it when it is shown, because the list only has a masked version."],
+  misp: ["In MISP: My Profile, Auth keys, Add authentication key. Copy it when it is shown."],
+  urlhaus: ["Free Auth-Key. One key works for URLhaus, ThreatFox and MalwareBazaar.", "https://auth.abuse.ch/"], threatfox: ["Free Auth-Key. One key works for URLhaus, ThreatFox and MalwareBazaar.", "https://auth.abuse.ch/"], bazaar: ["Free Auth-Key. One key works for URLhaus, ThreatFox and MalwareBazaar.", "https://auth.abuse.ch/"],
+  otx: ["OTX Key in the settings of your account.", "https://otx.alienvault.com/settings"], abuseipdb: ["API key of your account.", "https://www.abuseipdb.com/account/api"], virustotal: ["API key of your account.", "https://www.virustotal.com/gui/my-apikey"],
+  nvd: ["Optional and free. Makes synchronization faster.", "https://nvd.nist.gov/developers/request-an-api-key"], ghsa: ["Optional. A token without any permission is enough.", "https://github.com/settings/tokens"],
+};
+const TLS_KINDS = ["misp", "opencti", "taxii"];
+
 interface TestResult { ok: boolean; error?: string; [k: string]: unknown }
 
 function ConfigFields({ kind, value, onChange }: { kind: string; value: Config; onChange: (v: Config) => void }) {
@@ -23,7 +33,7 @@ function ConfigFields({ kind, value, onChange }: { kind: string; value: Config; 
       {text("root", "List location", "Dotted path to the list in JSON. Empty if the document is a list")}{text("value_field", "Indicator field", "Column or key that holds the indicator")}{text("date_field", "Date field")}{text("malware_field", "Malware field")}{text("auth_header", "Key header", "Header that carries the API key, for example X-Api-Key")}
     </div>
   );
-  if (kind === "misp" || kind === "opencti" || kind === "taxii") return <Check checked={value.verify_tls !== false} onChange={(v) => onChange({ ...value, verify_tls: v })}>Verify the TLS certificate</Check>;
+  if (TLS_KINDS.includes(kind)) return <Check checked={value.verify_tls !== false} onChange={(v) => onChange({ ...value, verify_tls: v })}>Verify the TLS certificate</Check>;
   return null;
 }
 
@@ -74,11 +84,20 @@ export function SourceDetail({ source: s, onDeleted }: { source: Source; onDelet
   const [poll, setPoll] = useState(s.poll_minutes);
   const [config, setConfig] = useState<Config>(s.config);
   const [result, setResult] = useState<TestResult | null>(null);
+  const help = KEY_HELP[s.kind];
+  const configurable = s.is_custom || TLS_KINDS.includes(s.kind);
+  // One step for the user: store, try it for real, and start only when the source answered.
   const save = () => run("save", async () => {
-    await api("PATCH", `/sources/${s.id}`, { ...(endpoint !== s.endpoint && { endpoint }), ...(key && { api_key: key }), poll_minutes: poll, ...(s.is_custom && { config }) });
-    if (key && !s.enabled) await api("PATCH", `/sources/${s.id}`, { enabled: true });
+    setResult(null);
+    await api("PATCH", `/sources/${s.id}`, { ...(endpoint !== s.endpoint && { endpoint }), ...(key && { api_key: key }), poll_minutes: poll, ...(configurable && { config }) });
     setKey("");
-  }, "Configuration saved");
+    const test = await api<TestResult>("POST", `/sources/${s.id}/test`);
+    setResult(test);
+    if (!test.ok) return;
+    if (!s.enabled) await api("PATCH", `/sources/${s.id}`, { enabled: true });
+    await api("POST", `/sources/${s.id}/sync`);
+    setResult({ ...test, started: true });
+  });
   return (
     <>
       <Tabs label="Source" value={tab} onChange={setTab} tabs={[["config", "Configuration"], ["history", "Synchronization history"]]} />
@@ -87,16 +106,16 @@ export function SourceDetail({ source: s, onDeleted }: { source: Source; onDelet
           <KV items={[["Status", <StatusBadge key="s" value={s.status} />], ["Setup", s.setup_problem], ["Last error", s.last_error], ["Last success", s.last_success_at ? dateTime(s.last_success_at) : "Never"], ["Next synchronization", s.next_sync_at ? dateTime(s.next_sync_at) : "Not scheduled"], ["Homepage", s.homepage ? <ExtLink key="h" href={safeUrl(s.homepage)}>{s.homepage}</ExtLink> : null], ["License", s.license_note]]} />
           <form className="space-y-4 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
             <fieldset disabled={!manage} className="space-y-4">
-              <Field label="Endpoint">{(id) => <Input id={id} value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />}</Field>
+              <Field label="Endpoint" hint={s.kind === "opencti" || s.kind === "misp" ? "The address you use to open it in the browser. After changing it, enter the key again" : undefined}>{(id) => <Input id={id} value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />}</Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                {s.auth_required !== "none" && <Field label={`API key${s.auth_required === "optional" ? " (optional)" : ""}`} hint={s.api_key_hint ? `Stored key: ${s.api_key_hint}` : "Encrypted on the server and never shown again"}>{(id) => <Input id={id} type="password" autoComplete="off" value={key} placeholder={s.api_key_hint ? "Enter a new key to replace it" : ""} onChange={(e) => setKey(e.target.value)} />}</Field>}
+                {s.auth_required !== "none" && <Field label={`API key${s.auth_required === "optional" ? " (optional)" : ""}`} hint={<>{s.api_key_hint ? `Stored key: ${s.api_key_hint}. ` : "Encrypted on the server and never shown again. "}{help?.[0]} {help?.[1] && <ExtLink href={help[1]}>Get a key</ExtLink>}</>}>{(id) => <Input id={id} type="password" autoComplete="off" value={key} placeholder={s.api_key_hint ? "Enter a new key to replace it" : ""} onChange={(e) => setKey(e.target.value)} />}</Field>}
                 <Field label="Interval in minutes">{(id) => <Input id={id} type="number" min={10} max={43200} value={poll} onChange={(e) => setPoll(Number(e.target.value))} />}</Field>
               </div>
-              {s.is_custom && <ConfigFields kind={s.kind} value={config} onChange={setConfig} />}
+              {configurable && <ConfigFields kind={s.kind} value={config} onChange={setConfig} />}
             </fieldset>
-            {result && <p role="status" className="flex items-start gap-2 text-[13px]">{result.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-critical" />}<span className="break-words">{result.ok ? `The endpoint answered. ${Object.entries(result).filter(([k]) => k !== "ok").map(([k, v]) => `${human(k)}: ${String(v)}`).join(", ")}` : result.error}</span></p>}
+            {result && <p role="status" className="flex items-start gap-2 text-[13px]">{result.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-healthy" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-critical" />}<span className="break-words">{result.ok ? `Connected${result.version ? ` to version ${String(result.version)}` : ""}${result.signed_in_as ? ` as ${String(result.signed_in_as)}` : ""} in ${String(result.latency_ms)} ms.${result.started ? " Synchronization is queued; follow it in Synchronization history." : ""}` : result.error}</span></p>}
             {manage && <div className="flex flex-wrap gap-2">
-              <Button type="submit" variant="primary" busy={busy === "save"}>Save</Button>
+              <Button type="submit" variant="primary" busy={busy === "save"}>Save and connect</Button>
               <Button busy={busy === "test"} disabled={!!s.setup_problem} onClick={() => void run("test", async () => setResult(await api<TestResult>("POST", `/sources/${s.id}/test`)))}><PlugZap className="size-4" aria-hidden />Test connection</Button>
               <Button busy={busy === "sync"} disabled={!!s.setup_problem} onClick={() => void run("sync", () => api("POST", `/sources/${s.id}/sync`), "Synchronization queued").then(() => setTab("history"))}><RefreshCw className="size-4" aria-hidden />Synchronize now</Button>
               {s.api_key_hint && <Button onClick={() => { if (confirm(`Remove the stored API key of ${s.name}?`)) void run("key", () => api("PATCH", `/sources/${s.id}`, { api_key: "" }), "API key removed"); }}>Remove key</Button>}

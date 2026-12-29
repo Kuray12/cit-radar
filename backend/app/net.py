@@ -56,7 +56,8 @@ class GuardedBackend(httpcore.SyncBackend):
                 addr = ipaddress.ip_address(ip.split("%")[0])
                 # Link-local covers cloud metadata endpoints and is never a legitimate target.
                 if not self.allow_private or addr.is_link_local or addr.is_multicast or addr.is_unspecified:
-                    raise BlockedAddress(f"{host} resolves to a non-public address, which is not allowed here")
+                    raise BlockedAddress(f"{host} resolves to a private address. The server administrator must add it to "
+                                         "CITRADAR_PRIVATE_SOURCE_HOSTS in .env and run docker compose up -d")
             try:
                 return super().connect_tcp(ip, port, timeout, local_address, socket_options)
             except httpcore.ConnectError as exc:
@@ -166,7 +167,8 @@ def fetch(
     raise FetchError(error)
 
 
-def probe(url: str, *, method: str = "GET", headers=None, params=None, json=None, data=None, verify=True) -> dict:
+def probe(url: str, *, method: str = "GET", headers=None, params=None, json=None, data=None, verify=True,
+          with_content: bool = False) -> dict:
     """Connectivity check: real request, but at most 64 KB of the response is read."""
     check_url(url)
     began = time.monotonic()
@@ -184,7 +186,7 @@ def probe(url: str, *, method: str = "GET", headers=None, params=None, json=None
                     head = b""
                     for chunk in resp.iter_bytes():
                         head += chunk
-                        if len(head) > 65536:
+                        if len(head) > (4 * 1024 * 1024 if with_content else 65536):
                             break
                     status = resp.status_code
                     break
@@ -198,4 +200,5 @@ def probe(url: str, *, method: str = "GET", headers=None, params=None, json=None
         raise FetchError(f"{host} rejected the credentials or access (HTTP {status})")
     if status >= 400:
         raise FetchError(f"{host} returned HTTP {status}")
-    return {"status_code": status, "latency_ms": int((time.monotonic() - began) * 1000), "bytes_read": len(head)}
+    result = {"status_code": status, "latency_ms": int((time.monotonic() - began) * 1000), "bytes_read": len(head)}
+    return result | {"content": head} if with_content else result

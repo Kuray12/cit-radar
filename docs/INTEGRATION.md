@@ -29,7 +29,20 @@ characters are shown.
 **Licences.** OpenPhish community and SANS ISC data are for non-commercial use. Check the terms of each source for your
 use. For news only the headline, excerpt and link are stored.
 
-A private MISP or OpenCTI host must also be listed in `CITRADAR_PRIVATE_SOURCE_HOSTS`.
+**Save and connect** stores the settings, makes one real request, and enables and synchronizes the source only when that
+request succeeded.
+
+A MISP or OpenCTI host with a private address must also be listed in `CITRADAR_PRIVATE_SOURCE_HOSTS`.
+
+#### OpenCTI
+
+1. In OpenCTI create a user for CIT RADAR with the capabilities *Access knowledge* and *Use API tokens*.
+2. Sign in as that user, open **Profile, API access**, generate a token and copy it when it is shown. The list afterwards
+   only has a masked version, such as `****abcd`.
+3. In CIT RADAR enter the address you use to open OpenCTI and the token, then choose **Save and connect**.
+
+Each run reads the newest actors, campaigns, malware and tools (2,000), vulnerabilities (1,000), indicators (2,000) and
+relationships between them (5,000). A vulnerability is only linked when its CVE is already stored.
 
 ### Custom sources
 
