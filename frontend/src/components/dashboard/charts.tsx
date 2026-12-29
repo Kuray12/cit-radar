@@ -1,7 +1,6 @@
 "use client";
 
 import { t } from "@/lib/i18n";
-import { useId } from "react";
 import { num } from "@/lib/format";
 
 export const SERIES = [
@@ -10,22 +9,6 @@ export const SERIES = [
   { key: "phishing", label: t("Phishing"), color: "var(--color-medium)" },
   { key: "cyber_attack", label: t("Cyber Attack"), color: "var(--color-teal)" },
 ] as const;
-
-/** Small trend line. It is decorative: the exact values are in the card's text. */
-export function Sparkline({ values, color, className }: { values: number[]; color: string; className?: string }) {
-  const id = useId();
-  const max = Math.max(...values, 1);
-  const pts = values.map((v, i) => [(i / Math.max(values.length - 1, 1)) * 100, 36 - (v / max) * 32] as const);
-  if (pts.length < 2) return null;
-  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
-  return (
-    <svg viewBox="0 0 100 40" preserveAspectRatio="none" className={className} aria-hidden>
-      <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop stopColor={color} stopOpacity=".55" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
-      <path d={`${line}L100 40L0 40Z`} fill={`url(#${id})`} />
-      <path d={line} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 export function Donut({ items, center, sub, size = 142 }: { items: { label: string; count: number; color: string }[]; center: string; sub: string; size?: number }) {
   const total = items.reduce((a, b) => a + b.count, 0);

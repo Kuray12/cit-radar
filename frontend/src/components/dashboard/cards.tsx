@@ -6,7 +6,6 @@ import Link from "next/link";
 import { compact, num } from "@/lib/format";
 import type { Dashboard, Metric, Summary } from "@/lib/types";
 import { Skeleton } from "../ui";
-import { Sparkline } from "./charts";
 
 type Kpi = keyof Dashboard["kpis"];
 const KPIS: { key: Kpi; label: string; icon: LucideIcon; color: string; href: string; hint: string }[] = [
@@ -46,7 +45,6 @@ export function KpiRow({ data }: { data?: Dashboard }) {
                 </>
               ) : <p className="mt-1.5 text-[13px] text-soft">{tx("No data collected yet")}</p>}
             </div>
-            {m?.available && <Sparkline values={m.sparkline} color={color} className="absolute right-3 bottom-2 h-10 w-[27%] opacity-90 xl:max-2xl:opacity-35" />}
           </Link>
         );
       })}
