@@ -21,7 +21,7 @@ v2.24+, and outbound HTTPS.
 curl -fsSL https://get.docker.com | sudo sh
 
 # 2. The code
-sudo git clone https://github.com/<owner>/<repository>.git /opt/cit-radar
+sudo git clone https://github.com/Kuray12/cit-radar.git /opt/cit-radar
 cd /opt/cit-radar
 
 # 3. Install. Choose one:
