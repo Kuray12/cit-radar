@@ -16,6 +16,7 @@ import itertools
 
 import matplotlib.pyplot as plt
 from docx import Document
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
@@ -56,7 +57,7 @@ ASSETS = Path(__file__).parent / "assets"
 _FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
 # Colours of the CLARUS logo: blue and yellow, with a dark blue for headings and table heads.
 NAVY, CYAN, BLUE, YELLOW, INK, MUTED = "#0a3556", "#0080c6", "#0069a8", "#ffcb31", "#14202e", "#5b6b7d"
-CLARUS, BRAND = ASSETS / "logo-clarus.png", f"CLARUS {APP_NAME}"
+CLARUS, COVER, BRAND = ASSETS / "logo-clarus.png", ASSETS / "cover.jpg", f"CLARUS {APP_NAME}"  # brand/cover.py draws the cover
 SEV = {"critical": "#d92d3a", "high": "#e8710a", "medium": "#c79a00", "low": "#1c7ed6", "info": "#0891b2", "unrated": "#6b7280"}
 MIME = {"pdf": "application/pdf", "json": "application/json",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}  # fmt: skip
@@ -540,58 +541,62 @@ class _Doc(BaseDocTemplate):
         m, t = self.meta, self.t
         cover = m.get("cover") or {}
         c.saveState()
-        c.setStrokeColor(CYAN)
-        c.setLineWidth(2.2)
-        c.rect(9 * mm, 9 * mm, w - 18 * mm, h - 18 * mm, stroke=1, fill=0)
-        c.setStrokeColor(YELLOW)
-        c.setLineWidth(0.9)
-        c.rect(11 * mm, 11 * mm, w - 22 * mm, h - 22 * mm, stroke=1, fill=0)
-        c.drawImage(str(CLARUS), 22 * mm, h - 62 * mm, width=66 * mm, height=34 * mm, mask="auto", preserveAspectRatio=True, anchor="sw")
-        self._corner(c, w - 18 * mm, h - 21 * mm)
-        c.setFillColor(CYAN)
-        c.setFont("Body-Bold", 10)
-        c.drawString(22 * mm, h - 104 * mm, m["category_label"].upper())
-        text = cover.get("headline") or m["title"]
-        size = 34 if len(text) < 22 else 24
-        p = Paragraph(escape(text[:200]), ParagraphStyle("cv", fontName="Body-Bold", fontSize=size, leading=size * 1.3, textColor=colors.HexColor(NAVY), wordWrap="CJK" if " " not in text else None))
-        _, ph = p.wrap(w - 44 * mm, 90 * mm)
-        y = h - 110 * mm - ph
-        p.drawOn(c, 22 * mm, y)
+        c.drawImage(str(COVER), 0, 0, width=w, height=h)
+        c.drawImage(str(CLARUS), 18 * mm, h - 47 * mm, width=66 * mm, height=32 * mm, mask="auto", preserveAspectRatio=True, anchor="sw")
+        self._corner(c, w - 18 * mm, h - 20 * mm)
+        # the title stands at the foot of the blue panel and grows upwards
+        y, wide = h - 172 * mm, 150 * mm
         if cover.get("subtitle"):
-            sub = Paragraph(escape(cover["subtitle"][:260]), ParagraphStyle("cs", fontName="Body-Italic", fontSize=10, leading=14.5, textColor=colors.HexColor(MUTED)))
-            _, sh = sub.wrap(w - 44 * mm, 40 * mm)
-            sub.drawOn(c, 22 * mm, y - 4 * mm - sh)
-        kpis = cover.get("kpis") or []
-        if kpis:
-            left, top, width = 22 * mm, 103 * mm, (w - 44 * mm) / len(kpis)
-            c.setFillColor(colors.HexColor("#eef6fb"))
-            c.setStrokeColor(CYAN)
-            c.roundRect(left, top - 24 * mm, w - 44 * mm, 24 * mm, 5, stroke=1, fill=1)
-            for i, (value, label) in enumerate(kpis):
-                x = left + width * (i + 0.5)
-                size = min(19, 19 * (width - 8) / max(pdfmetrics.stringWidth(value, "Body-Bold", 19), 1))
-                c.setFillColor(BLUE)
-                c.setFont("Body-Bold", size)
-                c.drawCentredString(x, top - 12 * mm, value)
-                c.setFillColor(MUTED)
-                size = min(7.5, 7.5 * (width - 6) / max(pdfmetrics.stringWidth(label, "Body", 7.5), 1))
-                c.setFont("Body", size)
-                c.drawCentredString(x, top - 19 * mm, label)
-        y = 66 * mm
-        for k, v in _cover_rows(m, t):
-            c.setFont("Body", 8.5)
-            c.setFillColor(MUTED)
-            c.drawString(22 * mm, y, k)
-            c.setFillColor(INK)
-            c.drawString(62 * mm, y, str(v)[:80])
-            y -= 7 * mm
-        self._rule(c, 22 * mm, w - 22 * mm, 40 * mm)
-        c.setFont("Body-Bold", 9)
-        c.setFillColor(SEV["high"])
-        c.drawString(22 * mm, 32 * mm, m["classification"])
-        c.setFont("Body-Bold", 8)
+            sub = Paragraph(escape(cover["subtitle"][:260]), ParagraphStyle("cs", fontName="Body-Italic", fontSize=11, leading=15.5, textColor=colors.HexColor("#d3e8f7")))
+            y += sub.wrap(wide, 40 * mm)[1]
+            sub.drawOn(c, 18 * mm, y - sub.height)
+            y += 3 * mm
+        text = (cover.get("headline") or m["title"])[:200]
+        for size in (44, 34, 26, 20, 16):
+            p = Paragraph(escape(text), ParagraphStyle("cv", fontName="Body-Bold", fontSize=size, leading=size * 1.22, textColor=colors.white, wordWrap="CJK" if " " not in text else None))
+            ph = p.wrap(wide, 200 * mm)[1]
+            if ph < (30 if size > 30 else 60) * mm and (" " in text or ph < size * 1.3 or size == 16):
+                break
+        p.drawOn(c, 18 * mm, y)
+        y += ph + 5 * mm
+        label = m["category_label"].upper()
+        c.setFillColor(YELLOW)
+        c.roundRect(18 * mm, y, pdfmetrics.stringWidth(label, "Body-Bold", 9) + 8 * mm, 7.5 * mm, 2, stroke=0, fill=1)
         c.setFillColor(NAVY)
-        c.drawString(22 * mm, 25 * mm, BRAND)
+        c.setFont("Body-Bold", 9)
+        c.drawString(22 * mm, y + 2.6 * mm, label)
+        kpis = cover.get("kpis") or []
+        gap = 3 * mm
+        width = (w - 36 * mm - gap * (len(kpis) - 1)) / max(len(kpis), 1)
+        for i, (value, name) in enumerate(kpis):
+            x, y = 18 * mm + (width + gap) * i, h - 228 * mm
+            c.setFillColor(colors.HexColor("#eef6fb"))
+            c.rect(x, y, width, 25 * mm, stroke=0, fill=1)
+            c.setFillColor(YELLOW if i % 2 else CYAN)
+            c.rect(x, y + 25 * mm, width, 1.2 * mm, stroke=0, fill=1)
+            c.setFillColor(BLUE)
+            c.setFont("Body-Bold", min(22, 22 * (width - 10) / max(pdfmetrics.stringWidth(value, "Body-Bold", 22), 1)))
+            c.drawCentredString(x + width / 2, y + 12 * mm, value)
+            c.setFillColor(MUTED)
+            c.setFont("Body", min(8, 8 * (width - 8) / max(pdfmetrics.stringWidth(name, "Body", 8), 1)))
+            c.drawCentredString(x + width / 2, y + 5 * mm, name)
+        for i, (k, v) in enumerate(_cover_rows(m, t)):
+            x, y = (18 + 58 * i) * mm, h - 247 * mm
+            c.setStrokeColor(CYAN)
+            c.setLineWidth(1.6)
+            c.line(x, y - 7 * mm, x, y + 4 * mm)
+            c.setFont("Body", 8)
+            c.setFillColor(MUTED)
+            c.drawString(x + 3.5 * mm, y + 1 * mm, k)
+            c.setFillColor(INK)
+            v = str(v)[:80]
+            c.setFont("Body-Bold", min(9, 9 * 52 * mm / max(pdfmetrics.stringWidth(v, "Body-Bold", 9), 1)))
+            c.drawString(x + 3.5 * mm, y - 5 * mm, v)
+        c.setFont("Body-Bold", 9.5)
+        c.setFillColor(YELLOW)
+        c.drawString(18 * mm, 9.5 * mm, m["classification"])
+        c.setFillColor(colors.white)
+        c.drawRightString(w - 18 * mm, 9.5 * mm, BRAND)
         c.restoreState()
 
     @staticmethod
@@ -778,6 +783,106 @@ def _rich(par, text: str) -> None:
             par.add_run(part).bold = bool(i % 2)
 
 
+def _behind(run, picture: Path) -> None:
+    """Place a picture over the whole page, behind the text."""
+    inline = run.add_picture(str(picture), width=Mm(210), height=Mm(297))._inline
+    anchor = OxmlElement("wp:anchor")
+    for k, v in (("distT", "0"), ("distB", "0"), ("distL", "0"), ("distR", "0"), ("simplePos", "0"), ("relativeHeight", "0"), ("behindDoc", "1"),
+                 ("locked", "1"), ("layoutInCell", "1"), ("allowOverlap", "1")):  # fmt: skip
+        anchor.set(k, v)
+    pos = OxmlElement("wp:simplePos")
+    pos.set("x", "0")
+    pos.set("y", "0")
+    anchor.append(pos)
+    for tag in ("wp:positionH", "wp:positionV"):
+        e, offset = OxmlElement(tag), OxmlElement("wp:posOffset")
+        e.set("relativeFrom", "page")
+        offset.text = "0"
+        e.append(offset)
+        anchor.append(e)
+    parts = list(inline)
+    anchor.append(parts[0])  # wp:extent
+    anchor.append(OxmlElement("wp:wrapNone"))
+    for e in parts[1:]:
+        anchor.append(e)
+    inline.getparent().replace(inline, anchor)
+
+
+def _docx_cover(d, meta: dict[str, Any], t: dict[str, str]) -> None:
+    """The same cover as in the PDF. Every text stands in a table with a fixed place on the page, so it stays editable."""
+    cover = meta.get("cover") or {}
+
+    def box(top: float, height: float, cols: int, bottom: bool = False):
+        tb = d.add_table(rows=1, cols=cols)
+        pr = tb._tbl.tblPr
+        place = OxmlElement("w:tblpPr")
+        for k, v in (("horzAnchor", "page"), ("vertAnchor", "page"), ("tblpX", Mm(18).twips), ("tblpY", Mm(top).twips)):
+            place.set(qn(f"w:{k}"), str(v))
+        pr.find(qn("w:tblStyle")).addnext(place) if pr.find(qn("w:tblStyle")) is not None else pr.insert(0, place)
+        tb.autofit = False
+        tb.rows[0].height, tb.rows[0].height_rule = Mm(height), WD_ROW_HEIGHT_RULE.EXACTLY
+        for cell in tb.rows[0].cells:
+            cell.width = Mm(174 / cols)
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.BOTTOM if bottom else WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        q = d.add_paragraph()  # Word joins tables that touch
+        q.paragraph_format.space_after, q.paragraph_format.line_spacing = Pt(0), Pt(1)
+        return tb.rows[0].cells
+
+    def write(par, text: str, size: float, color: str, bold: bool = True):
+        run = par.add_run(text)
+        run.bold, run.font.size, run.font.color.rgb = bold, Pt(size), RGBColor.from_string(color[1:])
+        par.paragraph_format.space_after = Pt(0)
+        return run
+
+    def shade(cell, color: str, top: str = "") -> None:
+        pr = cell._tc.get_or_add_tcPr()
+        if top:
+            line = OxmlElement("w:tcBorders")
+            for side, val, size, c in (("top", "single", "24", top), ("left", "single", "36", "#ffffff"), ("right", "single", "36", "#ffffff")):
+                e = OxmlElement(f"w:{side}")
+                for k, v in (("val", val), ("sz", size), ("space", "0"), ("color", c[1:])):
+                    e.set(qn(f"w:{k}"), v)
+                line.append(e)
+            pr.insert_element_before(line, "w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign")
+        e = OxmlElement("w:shd")
+        for k, v in (("val", "clear"), ("color", "auto"), ("fill", color[1:])):
+            e.set(qn(f"w:{k}"), v)
+        pr.insert_element_before(e, "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign")
+
+    first = d.add_paragraph()
+    first.paragraph_format.space_after, first.paragraph_format.line_spacing = Pt(0), Pt(1)
+    _behind(first.add_run(), COVER)
+    left, right = box(13, 36, 2)
+    left.paragraphs[0].add_run().add_picture(str(CLARUS), width=Mm(66))
+    right.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    right.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+    right.paragraphs[0].add_run().add_picture(str(ASSETS / "logo-mark.png"), width=Mm(5))
+    write(right.paragraphs[0], f" {APP_NAME}", 7.5, NAVY)
+    (hero,) = box(60, 112, 1, bottom=True)
+    text = (cover.get("headline") or meta["title"])[:200]
+    write(hero.paragraphs[0], meta["category_label"].upper(), 11, YELLOW)
+    q = hero.add_paragraph()
+    write(q, text, 44 if len(text) < 18 else 32 if len(text) < 40 else 22 if len(text) < 90 else 16, "#ffffff")
+    q.paragraph_format.line_spacing = 1.0
+    if cover.get("subtitle"):
+        write(hero.add_paragraph(), cover["subtitle"][:260], 11, "#d3e8f7", bold=False).italic = True
+    if kpis := cover.get("kpis"):
+        for i, (cell, (value, name)) in enumerate(zip(box(202, 26, len(kpis)), kpis, strict=True)):
+            shade(cell, "#eef6fb", YELLOW if i % 2 else CYAN)
+            write(cell.paragraphs[0], value, 22, BLUE)
+            write(cell.add_paragraph(), name, 8, MUTED, bold=False)
+            for q in cell.paragraphs:
+                q.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    rows = _cover_rows(meta, t)
+    for cell, (k, v) in zip(box(240, 14, len(rows)), rows, strict=True):
+        write(cell.paragraphs[0], k, 8, MUTED, bold=False)
+        write(cell.add_paragraph(), str(v)[:80], 9.5, INK)
+    left, right = box(280, 11, 2)
+    write(left.paragraphs[0], meta["classification"], 10, YELLOW)
+    write(right.paragraphs[0], BRAND, 10, "#ffffff")
+    right.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+
+
 def render_docx(content: dict[str, Any], blocks: list[tuple]) -> bytes:
     meta, lang = content["meta"], content["meta"]["language"]
     t = {k: v[int(lang == "id")] for k, v in T.items()}
@@ -793,27 +898,7 @@ def render_docx(content: dict[str, Any], blocks: list[tuple]) -> bytes:
     sec.page_width, sec.page_height = Mm(210), Mm(297)
     sec.left_margin = sec.right_margin = Mm(18)
     sec.different_first_page_header_footer = True
-    d.add_picture(str(CLARUS), width=Mm(66))
-    p = d.add_paragraph()
-    p.paragraph_format.space_before = Pt(90)
-    r = p.add_run(meta["category_label"].upper())
-    r.bold, r.font.color.rgb = True, RGBColor.from_string(CYAN[1:])
-    d.add_paragraph((meta.get("cover") or {}).get("headline") or meta["title"], style="Title")
-    cover = meta.get("cover") or {}
-    if cover.get("subtitle"):
-        d.add_paragraph().add_run(cover["subtitle"]).italic = True
-    if kpis := cover.get("kpis"):
-        tb = d.add_table(rows=2, cols=len(kpis))
-        for i, (value, label) in enumerate(kpis):
-            for row, text, size, color in ((0, value, 20, BLUE), (1, label, 8, MUTED)):
-                q = tb.rows[row].cells[i].paragraphs[0]
-                q.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                run = q.add_run(text)
-                run.bold, run.font.size, run.font.color.rgb = row == 0, Pt(size), RGBColor.from_string(color[1:])
-        d.add_paragraph()
-    for k, v in _cover_rows(meta, t):
-        d.add_paragraph(f"{k}: {v}")
-    d.add_paragraph().add_run(meta["classification"]).bold = True
+    _docx_cover(d, meta, t)
     d.add_page_break()
     d.add_paragraph(t["toc"], style="Heading 1")
     _field(d.add_paragraph(), 'TOC \\o "1-1" \\h \\z \\u')
@@ -823,35 +908,29 @@ def render_docx(content: dict[str, Any], blocks: list[tuple]) -> bytes:
     d.settings.element.append(upd)
     d.add_page_break()
     width = sec.page_width - sec.left_margin - sec.right_margin
-    for header, footer, first in ((sec.first_page_header, sec.first_page_footer, True), (sec.header, sec.footer, False)):
-        head = header.paragraphs[0]
-        head.paragraph_format.tab_stops.clear_all()
-        head.style = d.styles["Normal"]  # the header style has its own tab stops
-        head.paragraph_format.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
-        if not first:
-            head.add_run().add_picture(str(CLARUS), width=Mm(22))
-        head.add_run("\t")
-        head.add_run().add_picture(str(ASSETS / "logo-mark.png"), width=Mm(5))
-        run = head.add_run(f" {APP_NAME}")
-        run.bold, run.font.size, run.font.color.rgb = True, Pt(7.5), RGBColor.from_string(NAVY[1:])
-        foot = footer.paragraphs[0]
-        foot.style = d.styles["Normal"]
-        foot.paragraph_format.tab_stops.add_tab_stop(int(width / 2), WD_TAB_ALIGNMENT.CENTER)
-        foot.paragraph_format.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
-        foot.add_run(BRAND).bold = True
-        if not first:
-            _line(head, "bottom")
-            _line(foot, "top")
-            foot.add_run(f"\t{meta['classification']}\t{t['page']} ")
-            _field(foot, "PAGE")
-            foot.add_run(f" {t['of']} ")
-            _field(foot, "NUMPAGES")
-        for run in foot.runs:
-            run.font.size = Pt(8)
-    border = _borders("w:pgBorders", ("top", "left", "bottom", "right"), 18, 20)
-    border.set(qn("w:offsetFrom"), "page")
-    border.set(qn("w:display"), "firstPage")
-    sec._sectPr.find(qn("w:pgMar")).addnext(border)
+    header, footer = sec.header, sec.footer
+    head = header.paragraphs[0]
+    head.paragraph_format.tab_stops.clear_all()
+    head.style = d.styles["Normal"]  # the header style has its own tab stops
+    head.paragraph_format.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
+    head.add_run().add_picture(str(CLARUS), width=Mm(22))
+    head.add_run("\t")
+    head.add_run().add_picture(str(ASSETS / "logo-mark.png"), width=Mm(5))
+    run = head.add_run(f" {APP_NAME}")
+    run.bold, run.font.size, run.font.color.rgb = True, Pt(7.5), RGBColor.from_string(NAVY[1:])
+    foot = footer.paragraphs[0]
+    foot.style = d.styles["Normal"]
+    foot.paragraph_format.tab_stops.add_tab_stop(int(width / 2), WD_TAB_ALIGNMENT.CENTER)
+    foot.paragraph_format.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
+    foot.add_run(BRAND).bold = True
+    _line(head, "bottom")
+    _line(foot, "top")
+    foot.add_run(f"\t{meta['classification']}\t{t['page']} ")
+    _field(foot, "PAGE")
+    foot.add_run(f" {t['of']} ")
+    _field(foot, "NUMPAGES")
+    for run in foot.runs:
+        run.font.size = Pt(8)
 
     def table(head, rows, widths):
         tb = d.add_table(rows=1, cols=len(head), style="Light Grid Accent 1")
