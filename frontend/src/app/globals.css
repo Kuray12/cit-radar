@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Roboto Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --color-bg: #020a14;
+  --color-panel: #051422;
+  --color-panel-2: #0a1f33;
+  --color-line: #10344b;
+  --color-line-2: #1b4c69;
+  --color-ink: #eaf6ff;
+  --color-soft: #a9c3d6;
+  --color-dim: #7391a7;
+  --color-cyan: #12e2f5;
+  --color-blue: #1e96ff;
+  --color-critical: #ff2f45;
+  --color-high: #ff8a1f;
+  --color-medium: #ffc21a;
+  --color-low: #1e96ff;
+  --color-info: #12e2f5;
+  --color-healthy: #17e070;
+  --color-violet: #a55cff;
+  --color-teal: #13d3c0;
+  --radius-panel: 8px;
+}
+
+html { background: var(--color-bg); color-scheme: dark; }
+body {
+  font-family: var(--font-sans); color: var(--color-ink); font-size: 14px; line-height: 1.45; min-height: 100dvh;
+  background: radial-gradient(1200px 600px at 55% -10%, #06223a55, transparent 70%), var(--color-bg);
+}
+* { scrollbar-width: thin; scrollbar-color: #1b4c69 transparent; }
+@layer base { :focus-visible { outline: 2px solid var(--color-cyan); outline-offset: 2px; } }
+button:not(:disabled), [role="button"], select { cursor: pointer; }
+select option { background: #071a2b; }
+
+@utility panel {
+  background: linear-gradient(180deg, #071a2bd9, #04111ed9);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  box-shadow: inset 0 1px 0 #1e96ff12, 0 0 18px #00121f80;
+}
+@utility field {
+  background: #061828; border: 1px solid var(--color-line-2); border-radius: 6px; color: var(--color-ink);
+  &::placeholder { color: var(--color-dim); }
+  &:focus { outline: none; border-color: var(--color-cyan); box-shadow: 0 0 0 1px #12e2f540; }
+}
+@utility glow-text { text-shadow: 0 0 14px #12e2f566; }
+
+@keyframes pulse-ring { 0% { transform: scale(.45); opacity: .9 } 100% { transform: scale(1.25); opacity: 0 } }
+.pulse-ring { transform-box: fill-box; transform-origin: center; animation: pulse-ring 2.6s ease-out infinite; }
+@keyframes flow-pulse { from { stroke-dashoffset: 104 } to { stroke-dashoffset: 0 } }
+.flow-pulse { stroke-dasharray: 4 100; animation: flow-pulse 3.4s linear infinite; pointer-events: none; }
+@keyframes sweep { to { transform: rotate(360deg) } }
+.sweep { animation: sweep 9s linear infinite; transform-origin: center; transform-box: fill-box; }
+@media (prefers-reduced-motion: reduce) { .flow-pulse { display: none; }  *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+.prose-ai { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.prose-ai > * + * { margin-top: .55rem; }
+.prose-ai h1, .prose-ai h2, .prose-ai h3, .prose-ai h4 { font-weight: 600; font-size: 13.5px; color: #fff; }
+.prose-ai ul { list-style: disc; padding-left: 1.1rem; } .prose-ai ol { list-style: decimal; padding-left: 1.2rem; }
+.prose-ai li + li { margin-top: .25rem; }
+.prose-ai strong { color: #fff; font-weight: 600; }
+.prose-ai code { font-family: var(--font-mono); font-size: 12px; background: #0a2338; padding: 0 .25rem; border-radius: 3px; }

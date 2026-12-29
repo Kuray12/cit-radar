@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 150 930 710" ><defs>
+<linearGradient id="ma" x1="170" y1="175" x2="690" y2="520" gradientUnits="userSpaceOnUse"><stop stop-color="#0be6ff"/><stop offset=".72" stop-color="#05d4fb"/><stop offset="1" stop-color="#0a8be6"/></linearGradient>
+<linearGradient id="mb" x1="180" y1="540" x2="583" y2="838" gradientUnits="userSpaceOnUse"><stop stop-color="#08dcff"/><stop offset="1" stop-color="#069fe8"/></linearGradient>
+<linearGradient id="mr" x1="640" y1="540" x2="720" y2="828" gradientUnits="userSpaceOnUse"><stop stop-color="#dfe3ea"/><stop offset="1" stop-color="#a5b0ca"/></linearGradient>
+<linearGradient id="md" x1="640" y1="230" x2="800" y2="520" gradientUnits="userSpaceOnUse"><stop stop-color="#0a4566"/><stop offset="1" stop-color="#062339" stop-opacity=".35"/></linearGradient>
+<linearGradient id="mt" x1="330" y1="320" x2="620" y2="700" gradientUnits="userSpaceOnUse"><stop stop-color="#13ddf8"/><stop offset=".6" stop-color="#0d86b8"/><stop offset="1" stop-color="#0b4f74" stop-opacity=".5"/></linearGradient>
+<radialGradient id="mg" cx="562" cy="520" r="300" gradientUnits="userSpaceOnUse"><stop stop-color="#1af6ff" stop-opacity=".95"/><stop offset=".45" stop-color="#0fb6d6" stop-opacity=".55"/><stop offset="1" stop-color="#0a6f93" stop-opacity=".08"/></radialGradient>
+<linearGradient id="ms" x1="562" y1="520" x2="1040" y2="285" gradientUnits="userSpaceOnUse"><stop stop-color="#16f3ff"/><stop offset=".55" stop-color="#1ce9f8"/><stop offset="1" stop-color="#0c9fc4" stop-opacity=".55"/></linearGradient></defs>
+<path d="M688 222A333 333 0 0 1 815 515L735 515A255 255 0 0 0 622 272Z" fill="url(#md)"/>
+<path d="M512 703A195 195 0 1 1 705 495" fill="none" stroke="url(#mt)" stroke-width="15"/>
+<path d="M512 624A111 111 0 1 1 622 466" fill="none" stroke="url(#mt)" stroke-width="9"/>
+<path d="M163 515A333 333 0 0 1 688 222L622 272A252 252 0 0 0 265 430Z" fill="url(#ma)"/>
+<path d="M178 600L250 532A252 252 0 0 0 527 758L583 828A333 333 0 0 1 178 600Z" fill="url(#mb)"/>
+<path d="M543 630H662C704 626 727 588 725 540L805 583C804 640 768 690 702 690L828 828H722Z" fill="url(#mr)"/>
+<path d="M562 520L625 330L765 350L823 456Z" fill="url(#mg)" opacity=".55"/>
+<path d="M562 519C640 505 722 490 790 452C860 410 952 350 1046 280C950 382 850 470 743 537Z" fill="url(#ms)"/></svg>

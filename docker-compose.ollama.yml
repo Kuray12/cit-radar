@@ -1,0 +1,11 @@
+# Optional local AI. After starting: docker compose exec ollama ollama pull qwen3:4b
+# In AI Integration add the provider "Ollama" with the endpoint http://ollama:11434
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    volumes: [ollama-models:/root/.ollama]
+    networks: [egress]
+volumes:
+  ollama-models:

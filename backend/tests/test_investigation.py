@@ -1,0 +1,231 @@
+"""Reports about one subject: detection, live connector answers, relationships and output files."""
+
+import io
+from datetime import timedelta
+
+import httpx
+import pytest
+from docx import Document
+from sqlalchemy import select
+
+from app.db import now
+from app.ingest import lookup
+from app.intel.relations import RelationBatch
+from app.models import (
+    Campaign,
+    IntelRelationship,
+    Ioc,
+    Job,
+    KevEntry,
+    Malware,
+    RansomwareGroup,
+    Report,
+    ReportFile,
+    SourceRecord,
+    ThreatActor,
+    Vulnerability,
+)  # fmt: skip
+from app.net import FetchError
+from app.reports import investigation as inv
+from app.reports import pipeline
+from app.security import encrypt
+from tests.test_ai import llm, model  # noqa: F401
+from tests.test_ingest import NVD
+from tests.test_intel import SRC, cve
+
+CVE = "CVE-2026-0001"
+
+
+def named(db, table, name, **kw):
+    kw = {"slug": name.lower().replace(" ", "")} | kw if table is not Campaign else {"external_id": name} | kw
+    o = table(**(SRC | {"name": name, "search_text": name} | kw))
+    db.add(o)
+    db.flush()
+    return o
+
+
+def link(db, a, b, rel="uses", confidence="medium"):
+    batch = RelationBatch(db)
+    batch.add(a, b, rel, "mitre_stix_relationship", confidence, source="mitre_attack", url="https://attack.mitre.org/x")
+    batch.flush()
+
+
+@pytest.fixture
+def net(monkeypatch):
+    """Answer connector requests from a table of URL fragments. Unknown URLs give 404."""
+    calls = []
+
+    def use(answers):
+        def fake(url, **kw):
+            calls.append((url, kw))
+            for part, body in answers.items():
+                if part in url:
+                    if isinstance(body, Exception):
+                        raise body
+                    return httpx.Response(200, json=body)
+            raise FetchError("host returned HTTP 404")
+
+        monkeypatch.setattr(lookup, "fetch", fake)
+        return calls
+
+    real = pipeline.validate_evidence
+    monkeypatch.setattr(pipeline, "validate_evidence", lambda db, findings, check: real(db, findings, False))
+    return use
+
+
+@pytest.fixture
+def investigate(db, make_user):
+    user = make_user("analyst", "inv")
+
+    def go(*subjects, **cfg):
+        r = Report(title="Case", category=inv.INVESTIGATION, created_by=user.id,
+                   config={"subjects": list(subjects), "formats": ["pdf", "docx"], "language": "id"} | cfg)  # fmt: skip
+        db.add(r)
+        db.commit()
+        pipeline.run_report(db, r.id)
+        db.expire_all()
+        return db.get(Report, r.id)
+
+    return go
+
+
+def test_subjects_are_recognized(db):
+    named(db, ThreatActor, "APT29", aliases=["Cozy Bear"])
+    named(db, Campaign, "Operation Dream Job")
+    db.commit()
+    assert inv.parse_subjects(["CVE-2026-0001, hxxp://bad[.]example/a\nAPT29;apt29"]) == [CVE, "http://bad.example/a", "APT29"]
+    kinds = {v: inv.resolve(db, v).subject.kind for v in ("cve-2026-0001", "8.8.8.8", "Bad.Example", "a" * 64, "cozy bear", "dream job")}
+    assert list(kinds.values()) == ["cve", "ipv4", "domain", "sha256", "actor", "campaign"]
+    assert inv.resolve(db, "cozy bear").subject.value == "APT29"
+    assert inv.resolve(db, "dream job").match == "partial"
+    with pytest.raises(ValueError):
+        inv.resolve(db, "APT29", "cve")
+    with pytest.raises(ValueError):
+        inv.resolve(db, "APT29", "ioc")
+
+
+def test_unknown_cve_is_fetched_correlated_and_reported(db, net, investigate):
+    actor = named(db, ThreatActor, "APT29")
+    db.add(KevEntry(cve_id=CVE, vendor="Acme", product="Widget", name="n", description="d", required_action="Patch",
+                    date_added=now().date(), known_ransomware=True, notes=""))  # fmt: skip
+    db.commit()
+    calls = net({"nvd.nist.gov": {"vulnerabilities": [{"cve": NVD}]},
+                 "api.first.org": {"data": [{"cve": CVE, "epss": "0.91", "percentile": "0.99", "date": "2026-12-28"}]},
+                 "api.github.com": [{"ghsa_id": "GHSA-aaaa-bbbb-cccc", "cve_id": CVE, "summary": "Overflow", "severity": "critical",
+                                     "published_at": "2026-12-02T00:00:00Z", "html_url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}]})  # fmt: skip
+    r = investigate(CVE)
+    assert r.status == "completed", r.error
+    v = db.scalar(select(Vulnerability).where(Vulnerability.cve_id == CVE))
+    assert (v.epss_score, v.is_kev, v.severity) == (0.91, True, "critical")
+    assert db.scalar(select(SourceRecord).where(SourceRecord.source_key == "nvd", SourceRecord.entity_id == v.id))
+    case = r.content["investigation"]
+    status = {x["source_key"]: x["status"] for x in case["lookups"]}
+    assert status["nvd"] == status["first_epss"] == status["github_advisories"] == "found"
+    assert status["osv"] == "not_found" and status["alienvault_otx"] == "skipped"
+    assert not any("otx" in url for url, _ in calls)
+    assert {f["type"] for f in r.content["findings"]} == {"vulnerability", "advisory"}
+    assert case["linked"]["advisory"] == {"linked": 1, "shown": 1}
+    assert "GHSA" in str(case["timeline"]) and "EPSS 91.0%" in r.summary
+    assert r.severity == "critical" and actor.name not in str(r.content["findings"])
+    files = {f.format: f for f in db.scalars(select(ReportFile))}
+    assert set(files) == {"pdf", "docx"} and files["pdf"].data.startswith(b"%PDF")
+    doc = Document(io.BytesIO(files["docx"].data))
+    body = "\n".join(p.text for p in doc.paragraphs) + "".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
+    assert "Jawaban Connector" in body and "GHSA-aaaa-bbbb-cccc" in body
+
+
+def test_graph_goes_two_steps_and_not_through_shared_tools(db, net, investigate):
+    net({})
+    v = cve(db)
+    a, shared, own = named(db, ThreatActor, "APT29"), named(db, Malware, "Mimikatz"), named(db, Malware, "SunSpot")
+    camp = named(db, Campaign, "SolarWinds Compromise")
+    others = [named(db, ThreatActor, f"Other{i}") for i in range(8)]
+    link(db, ("actor", a.id), ("vulnerability", v.id), "exploits")
+    link(db, ("actor", a.id), ("malware", own.id))
+    link(db, ("actor", a.id), ("malware", shared.id))
+    link(db, ("campaign", camp.id), ("malware", own.id))
+    for o in others:
+        link(db, ("actor", o.id), ("malware", shared.id))
+    db.commit()
+    by_cve = {f["title"].split(":")[0]: f for f in investigate(v.cve_id, live=False).content["findings"]}
+    assert by_cve["APT29"]["link"]["hops"] == 1 and by_cve["SunSpot"]["link"]["hops"] == 2
+    assert [p["to"] for p in by_cve["SunSpot"]["link"]["path"]] == ["APT29", "SunSpot"]
+    by_actor = {f["title"].split(":")[0]: f for f in investigate("APT29", live=False).content["findings"]}
+    assert {"Mimikatz", "SunSpot", "SolarWinds Compromise"} <= by_actor.keys()
+    assert not any(k.startswith("Other") for k in by_actor)
+    link(db, ("actor", others[0].id), ("vulnerability", v.id), "exploits")
+    db.commit()
+    assert "Other0" not in str([f["title"] for f in investigate("APT29", live=False).content["findings"]])
+    assert all(p["basis"] for f in by_actor.values() for p in f["link"]["path"])
+
+
+def test_indicator_verdicts_follow_the_connectors(db, net, investigate, source):
+    vt = source("virustotal")
+    vt.enabled, vt.api_key_enc = True, encrypt("vt-secret-key")
+    db.commit()
+    net({"virustotal.com": {"data": {"attributes": {"last_analysis_stats": {"malicious": 0, "harmless": 70}}}},
+         "isc.sans.edu": {"ip": {"count": None, "attacks": None, "threatfeeds": None}}})  # fmt: skip
+    clean = investigate("8.8.8.8")
+    assert db.scalar(select(Ioc)) is None, "a clean address must not become a malicious indicator"
+    assert clean.verification_status == "no_findings" and "bukan bukti" in clean.summary
+    net({"virustotal.com": {"data": {"attributes": {"last_analysis_stats": {"malicious": 40, "harmless": 30}}}},
+         "isc.sans.edu": FetchError("isc.sans.edu timed out after 25s")})  # fmt: skip
+    bad = investigate("8.8.4.4")
+    ioc = db.scalar(select(Ioc))
+    assert (ioc.value, ioc.reputation, ioc.confidence, ioc.enrichment[0]["source"]) == ("8.8.4.4", "malicious", "high", "virustotal")
+    status = {x["source_key"]: x["status"] for x in bad.content["investigation"]["lookups"]}
+    assert (status["virustotal"], status["sans_isc"], status["abuseipdb"]) == ("found", "error", "skipped")
+    assert "vt-secret-key" not in str(bad.content)
+
+
+def test_ransomware_group_claims_and_odd_answers(db, net, investigate):
+    named(db, RansomwareGroup, "qilin")
+    db.commit()
+    net({"groupvictims/qilin": [{"victim": "Acme", "group": "qilin", "discovered": now().isoformat(), "country": "US",
+                                 "url": "https://www.ransomware.live/id/1", "description": "see http://" + "a" * 56 + ".onion/x"}]})  # fmt: skip
+    r = investigate("Qilin")
+    claim = next(f for f in r.content["findings"] if f["type"] == "victim")
+    assert claim["validation_status"] != "validated" and claim["confidence"] == "low" and ".onion" not in str(r.content)
+    assert db.scalar(select(IntelRelationship).where(IntelRelationship.basis == "leak_site_claim"))
+    net({"nvd.nist.gov": {"vulnerabilities": [{"nope": 1}]}, "api.first.org": [], "api.github.com": {"message": "x"}})
+    odd = investigate("CVE-2026-9999")
+    assert odd.status == "completed"
+    assert {x["source_key"]: x["status"] for x in odd.content["investigation"]["lookups"]}["nvd"] == "error"
+
+
+def test_private_address_never_leaves_the_network(db, net, investigate):
+    calls = net({})
+    r = investigate("192.168.1.10")
+    assert not calls and r.content["investigation"]["lookups"] == []
+
+
+def test_model_analysis_cites_findings_and_connectors(db, net, investigate, model, llm):  # noqa: F811
+    cve(db)
+    db.commit()
+    net({"api.first.org": {"data": [{"cve": CVE, "epss": "0.91", "percentile": "0.99", "date": "2026-12-28"}]}})
+    llm["text"] = "## What it is\nA flaw [E1]. EPSS answered [E3]."
+    ai = investigate(CVE).content["ai"]
+    prompt = llm["seen"][-1]["messages"][-1]["content"]
+    assert "connector_answer" in prompt and f"Investigate {CVE}" in prompt and "link_to_subject" in prompt
+    assert ai["used"] and "[F-001]" in ai["text"] and "[FIRST EPSS]" in ai["text"]
+    llm["text"] = "It is used by APT99999 through CVE-2020-1111 [E1]."
+    assert investigate(CVE).content["ai"]["used"] is False
+
+
+def test_api(db, sign_in):
+    c = sign_in("analyst")
+    cve(db)
+    db.commit()
+    items = c.post("/reports/subjects", json={"subjects": [f"{CVE}\nNobody Known"]}).json()["items"]
+    assert items[0]["match"] == "exact" and "NVD" in items[0]["connectors"]
+    assert any(u["reason"] == "An API key is required" for u in items[0]["unavailable"]) and items[1]["match"] == "none"
+    r = c.post("/reports/investigations", json={"subjects": [CVE], "formats": ["docx"]})
+    assert r.status_code == 202 and r.json()["category_label"] == inv.LABEL
+    assert db.scalar(select(Job).where(Job.kind == "report")).payload == {"report_id": r.json()["id"]}
+    for bad in ({"subjects": ["  "]}, {"subjects": ["1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5,1.1.1.6"]}, {"subjects": [CVE], "formats": []},
+                {"subjects": ["hello"], "subject_type": "cve"}):  # fmt: skip
+        assert c.post("/reports/investigations", json=bad).status_code == 422, bad
+    v = sign_in("viewer")
+    assert v.post("/reports/investigations", json={"subjects": [CVE]}).status_code == 403
+    assert v.post("/reports/subjects", json={"subjects": [CVE]}).status_code == 403
+    assert db.scalar(select(Report.created_at)) > now() - timedelta(minutes=1)

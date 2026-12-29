@@ -1,0 +1,104 @@
+# Integration guide
+
+## Intelligence sources
+
+These work without credentials: CISA KEV, NVD, FIRST EPSS, GitHub Security Advisories, OSV.dev, Exploit-DB, MITRE
+ATT&CK, MISP Galaxy, DB-IP, ransomware.live (groups, victims and cyberattacks), Have I Been Pwned catalog, CERT Polska,
+OpenPhish, Feodo Tracker, SANS ISC, CIRCL and Botvrij.eu OSINT feeds, The Hacker News, BleepingComputer, Krebs on
+Security, SecurityWeek, Dark Reading and CISA Advisories.
+
+CISA filters automated clients on its advisory feed, so CISA Advisories can show HTTP 403 on some networks. CISA KEV
+is not affected. Disable the source if it never succeeds.
+
+These need a key, entered under **Intelligence Sources**:
+
+| Source | Where to get the key |
+|---|---|
+| URLhaus, ThreatFox, MalwareBazaar | One free Auth-Key from <https://auth.abuse.ch/> |
+| AlienVault OTX | Free account, API Integration page |
+| AbuseIPDB | Free account, API tab |
+| PhishTank | Account and application key |
+| VirusTotal | Free or licensed key; the free key may not be used commercially |
+| VulnCheck KEV | Community or licensed token |
+| MISP, OpenCTI | Your own instance: endpoint and automation key |
+| NVD, GitHub (optional) | Raises the rate limit |
+
+Keys are encrypted in the database, sent only to the configured host, and never returned by the API. Only the last
+characters are shown.
+
+**Licences.** OpenPhish community and SANS ISC data are for non-commercial use. Check the terms of each source for your
+use. For news only the headline, excerpt and link are stored.
+
+A private MISP or OpenCTI host must also be listed in `CITRADAR_PRIVATE_SOURCE_HOSTS`.
+
+### Custom sources
+
+**Add source** supports RSS or Atom, STIX/TAXII 2.1, MISP, JSON and CSV feeds. For JSON and CSV, map the fields of the
+feed to indicator, type, malware and dates. **Test connection** makes one real request and stores nothing.
+
+### How facts are labelled
+
+- A leak-site post is an **unconfirmed** claim. Press coverage makes it **reported**. It never becomes verified, and
+  its confidence never becomes high.
+- Exploit availability comes only from an exploit reference, never from the severity.
+- The map separates victim, incident, hosting and source-IP locations. An IP address shows where it is registered, not
+  where an attacker is.
+- Arrows on the map are drawn only from directions a source states. **Ransomware claims** run from a group to the country of
+  the victims it claimed in the time range; the group's location is unknown, so the arrow starts outside the map. **Actor
+  targeting** runs from the suspected origin of an actor to the countries it targets (MITRE ATT&CK, MISP Galaxy) and does
+  not depend on the time range. IP addresses never produce an arrow.
+
+## AI providers
+
+| Kind | Endpoint example |
+|---|---|
+| Ollama | `http://ollama:11434` |
+| OpenAI | `https://api.openai.com/v1` |
+| OpenAI-compatible (vLLM, llama.cpp, LM Studio, gateways) | `https://host/v1` |
+
+1. **AI Integration, Add provider**, then **Test connection**. Models are discovered where the provider supports it.
+2. Choose the default model, or one for each feature.
+3. Optional: choose an embedding model. Without one, retrieval uses full-text search.
+
+Use a model that follows instructions reliably: 7 billion parameters or more is a sensible minimum. Very small models
+often fail to cite evidence, and CIT RADAR then discards their text and shows the evidence itself.
+
+With an external provider, questions and the matching records leave your network.
+
+## Reports about one subject
+
+**Generate Report, By CVE, actor, campaign, IOC** takes up to five subjects. The worker asks every configured connector
+that can answer, stores the answers with their source records, and follows recorded relationships two steps out.
+
+| Subject | Asked live |
+|---|---|
+| CVE | NVD, FIRST EPSS, GitHub Security Advisories, OSV.dev, VulnCheck KEV, AlienVault OTX, MISP |
+| IP address | SANS ISC, AbuseIPDB, VirusTotal, ThreatFox, URLhaus, AlienVault OTX, MISP |
+| Domain, URL, hash | VirusTotal (not URLs), ThreatFox, URLhaus, MalwareBazaar (hashes), AlienVault OTX, MISP |
+| Actor, campaign | ransomware.live (known groups), AlienVault OTX, MISP |
+
+Other sources are used from the collected data. The subject itself is sent to the sources that are asked; the form can turn
+that off. Private IP addresses are never sent. API: `POST /api/v1/reports/subjects` (preview) and
+`POST /api/v1/reports/investigations`.
+
+## Report JSON
+
+The `schema` field is `cit-radar-report/1.0`.
+
+| Field | Content |
+|---|---|
+| `meta` | Title, category, period, language, classification, generation time |
+| `scope` | Filters used |
+| `executive_summary` | Text |
+| `statistics` | Counts of the period and of the previous one, with series |
+| `findings[]` | `id`, `title`, `source`, `url`, `first_seen`, `last_updated`, `severity`, `confidence`, `claim`, `facts`, `evidence[]`, `related_cves`, `related_iocs`, `relationships[]`, `validation_status`, `checks` |
+| `risk[]`, `recommendations[]` | Refer to finding IDs |
+| `ai` | Whether AI text was used, the model and its validation, or the reason it is missing |
+| `validation` | Result of the final checks |
+
+`validation_status` is `validated`, `single_source`, `reported_claim`, `unconfirmed_claim` or `unverified`.
+
+## API
+
+`/api/docs` lists every endpoint. The API uses the session cookie: sign in with `POST /api/v1/auth/login` and send the
+returned `csrf_token` in `X-CSRF-Token` with every change.

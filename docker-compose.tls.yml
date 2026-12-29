@@ -1,0 +1,8 @@
+# HTTPS in the bundled Nginx. Put fullchain.pem and privkey.pem (readable by UID 101) in TLS_CERT_DIR, then:
+# docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+services:
+  nginx:
+    volumes:
+      - ./nginx/tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERT_DIR:-./certs}:/certs:ro
+    ports: ["${HTTP_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"]

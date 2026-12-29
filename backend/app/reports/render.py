@@ -1,0 +1,699 @@
+"""PDF, DOCX and JSON output. One block list feeds both document formats, so they always say the same."""
+
+import hashlib
+import io
+import json
+import re
+import textwrap
+from pathlib import Path
+from typing import Any
+from xml.sax.saxutils import escape
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Mm, Pt, RGBColor
+from matplotlib.dates import AutoDateLocator, DateFormatter
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    BaseDocTemplate,
+    CondPageBreak,
+    Frame,
+    Image,
+    KeepTogether,
+    NextPageTemplate,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
+from reportlab.platypus.tableofcontents import TableOfContents
+
+from app.config import APP_NAME, TAGLINE
+from app.ingest.base import parse_dt, printable
+from app.models import ReportFile
+
+ASSETS = Path(__file__).parent / "assets"
+_FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+NAVY, CYAN, BLUE, INK, MUTED = "#04101f", "#00a8cc", "#0b6fd6", "#14202e", "#5b6b7d"
+SEV = {"critical": "#d92d3a", "high": "#e8710a", "medium": "#c79a00", "low": "#1c7ed6", "info": "#0891b2", "unrated": "#6b7280"}
+MIME = {"pdf": "application/pdf", "json": "application/json",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}  # fmt: skip
+
+pdfmetrics.registerFont(TTFont("Body", str(_FONTS / "DejaVuSans.ttf")))
+pdfmetrics.registerFont(TTFont("Body-Bold", str(_FONTS / "DejaVuSans-Bold.ttf")))
+pdfmetrics.registerFont(TTFont("Body-Italic", str(_FONTS / "DejaVuSans-Oblique.ttf")))
+pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body-Italic", boldItalic="Body-Bold")
+
+T = {  # English, Indonesian
+    "toc": ("Table of Contents", "Daftar Isi"), "exec": ("Executive Summary", "Ringkasan Eksekutif"),
+    "scope": ("Scope and Methodology", "Ruang Lingkup dan Metodologi"),
+    "landscape": ("Threat Landscape Overview", "Gambaran Lanskap Ancaman"),
+    "vulnerabilities": ("Critical Vulnerabilities", "Kerentanan Kritis"), "kev": ("CISA KEV Analysis", "Analisis CISA KEV"),
+    "ransomware": ("Ransomware Intelligence", "Intelijen Ransomware"), "phishing": ("Phishing Intelligence", "Intelijen Phishing"),
+    "incidents": ("Cyber Attack Analysis", "Analisis Serangan Siber"), "actors": ("Threat Actor Analysis", "Analisis Threat Actor"),
+    "campaigns": ("Campaign Analysis", "Analisis Campaign"), "iocs": ("IOC Findings", "Temuan IOC"),
+    "malware": ("Malware and Tools", "Malware dan Tool"), "news": ("Related News", "Berita Terkait"),
+    "subject": ("Subject of the Investigation", "Subjek Investigasi"), "subjects": ("Subject", "Subjek"),
+    "timeline": ("Timeline", "Linimasa"), "date": ("Date", "Tanggal"), "event": ("Event", "Peristiwa"),
+    "graph": ("Correlation Graph", "Graf Korelasi"), "answers": ("Connector Answers", "Jawaban Connector"),
+    "dates": ("Evidence dates", "Rentang bukti"),
+    "graphnote": ("Numbers are finding IDs. A dotted line is a low-confidence link.",
+                  "Angka adalah ID temuan. Garis putus-putus adalah relasi berkeyakinan rendah."),
+    "answer": ("Answer", "Jawaban"), "result": ("Result", "Hasil"), "chain": ("Chain of evidence", "Rantai bukti"),
+    "linked": ("Linked", "Terhubung"), "shown": ("In this report", "Di laporan ini"), "record": ("Record type", "Jenis catatan"),
+    "notlinked": ("No linked record: ", "Tidak ada catatan terhubung: "),
+    "imethod": (
+        "Configured connectors were queried live for the subject, and their answers were normalized and stored with the source record. Relationships were then followed two steps out from the subject. Only relationships with a recorded evidence basis are used, and tools shared by many actors are not used as a bridge. Severity describes potential impact. Confidence describes the strength of evidence. The two are assessed separately.",
+        "Connector yang terpasang ditanya langsung tentang subjek, lalu jawabannya dinormalisasi dan disimpan bersama catatan sumbernya. Relasi kemudian ditelusuri dua langkah dari subjek. Hanya relasi dengan dasar bukti tercatat yang dipakai, dan tool yang dipakai banyak aktor tidak dijadikan jembatan. Severity menggambarkan potensi dampak. Keyakinan menggambarkan kekuatan bukti. Keduanya dinilai terpisah."),
+    "correlation": ("Intelligence Correlation", "Korelasi Intelijen"), "risk": ("Risk Assessment", "Penilaian Risiko"),
+    "trends": ("Threat Trends", "Tren Ancaman"), "ai": ("Analyst Assessment (AI-generated)", "Penilaian Analis (dibuat AI)"),
+    "recs": ("Recommendations", "Rekomendasi"), "appendix": ("Technical Appendix", "Lampiran Teknis"),
+    "refs": ("References and Evidence", "Referensi dan Bukti"),
+    "none": ("No record in the selected scope matches this section.", "Tidak ada catatan yang cocok dengan ruang lingkup untuk bagian ini."),
+    "period": ("Period", "Periode"), "generated": ("Generated", "Dibuat"), "by": ("Prepared for", "Dibuat untuk"),
+    "verification": ("Verification", "Verifikasi"), "metric": ("Metric", "Metrik"), "current": ("Current", "Periode ini"),
+    "previous": ("Previous", "Sebelumnya"), "change": ("Change", "Perubahan"), "finding": ("Finding", "Temuan"),
+    "severity": ("Severity", "Severity"), "confidence": ("Confidence", "Keyakinan"), "status": ("Validation", "Validasi"),
+    "source": ("Source", "Sumber"), "first": ("First seen", "Pertama terlihat"), "updated": ("Last updated", "Terakhir diperbarui"),
+    "rel": ("Relationship", "Relasi"), "basis": ("Evidence basis", "Dasar bukti"), "likelihood": ("Likelihood", "Kemungkinan"),
+    "impact": ("Impact", "Dampak"), "riskl": ("Risk", "Risiko"), "priority": ("Priority", "Prioritas"), "page": ("Page", "Halaman"),
+    "method": (
+        "Records were selected from the CIT RADAR database for the period, normalized, deduplicated, correlated through explicit evidence rules and checked against stored source records and original links. Severity describes potential impact. Confidence describes the strength of evidence. The two are rated separately.",
+        "Catatan dipilih dari basis data CIT RADAR untuk periode ini, dinormalisasi, dideduplikasi, dikorelasikan lewat aturan bukti yang eksplisit, lalu dicocokkan dengan catatan sumber dan tautan aslinya. Severity menggambarkan potensi dampak. Keyakinan menggambarkan kekuatan bukti. Keduanya dinilai terpisah."),
+    "claims": ("Leak-site posts are claims by criminals. They are not verified incidents.",
+               "Postingan leak site adalah klaim pelaku kejahatan, bukan insiden yang terverifikasi."),
+    "scores": ("Activity scores are CIT RADAR scores derived from the listed components. They are not ratings by a source.",
+               "Skor aktivitas adalah skor CIT RADAR yang diturunkan dari komponen yang tercantum, bukan penilaian dari sumber."),
+    "noai": ("AI analysis is not included: ", "Analisis AI tidak disertakan: "),
+    "ainote": ("Generated by {m} from the findings of this report. Citations and identifiers were checked automatically. An analyst should review it.",
+               "Dibuat oleh {m} dari temuan laporan ini. Kutipan dan identifier diperiksa otomatis. Analis tetap perlu meninjaunya."),
+}  # fmt: skip
+
+
+def _day(value: Any, clock: bool = False) -> str:
+    d = parse_dt(value)
+    return d.strftime("%d %b %Y %H:%M UTC" if clock else "%d %b %Y") if d else "—"
+
+
+# ----------------------------------------------------------------------- charts
+def _png(fig) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=170, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def _axes(size=(7.2, 2.7)):
+    fig, ax = plt.subplots(figsize=size)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["left", "bottom"]].set_color("#c5ced8")
+    ax.tick_params(colors=MUTED, labelsize=8)
+    return fig, ax
+
+
+def chart_trend(stats: dict[str, Any], label) -> bytes:
+    fig, ax = _axes()
+    series = [("vulnerabilities", BLUE, "CVE"), ("ransomware", SEV["critical"], "Ransomware"),
+              ("phishing", SEV["medium"], "Phishing"), ("incidents", "#0d9488", "Cyber Attack")]  # fmt: skip
+    for key, color, name in series:
+        pts = stats[key]["series"]
+        ax.plot([parse_dt(p["t"]) for p in pts], [p["v"] for p in pts], color=color, lw=1.8, label=name)
+    ax.set_yscale("symlog", linthresh=10)  # categories differ by orders of magnitude
+    ax.grid(axis="y", color="#e6ebf0", lw=0.7)
+    ax.legend(ncol=4, fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, 1.18))
+    locator = AutoDateLocator(maxticks=8)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(DateFormatter("%d %b"))
+    return _png(fig)
+
+
+def chart_bars(rows: list[list], color: str) -> bytes:
+    rows = rows[::-1]
+    fig, ax = _axes((7.2, 0.6 + 0.3 * len(rows)))
+    bars = ax.barh([str(r[0])[:34] for r in rows], [r[1] for r in rows], color=color, height=0.62)
+    ax.bar_label(bars, padding=3, fontsize=8, color=INK)
+    ax.xaxis.set_visible(False)
+    ax.spines["bottom"].set_visible(False)
+    return _png(fig)
+
+
+_NODE = {"vulnerability": BLUE, "advisory": "#5b8def", "actor": SEV["critical"], "ransomware_group": "#b3261e", "malware": "#7c4dcc",
+         "campaign": SEV["high"], "ioc": "#0d9488", "victim": "#8a6d3b", "phishing": SEV["medium"], "incident": "#b8488f",
+         "news": MUTED}  # fmt: skip
+
+
+def chart_graph(findings: list[dict[str, Any]], limit: int = 36) -> bytes:
+    """Tree from left to right: the subject, records linked to it, and records linked to those."""
+    seeds = [f for f in findings if not f["link"]["hops"]][:4]
+    near = [f for f in findings if f["link"]["hops"] == 1]
+    kids: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for f in findings:
+        if f["link"]["hops"] == 2:
+            step = f["link"]["path"][-1]
+            kids.setdefault((step["from_type"], step["from"]), []).append(f)
+
+    def node(f: dict[str, Any]) -> tuple[str, str]:
+        return f["link"]["path"][-1]["to_type"], f["link"]["path"][-1]["to"]
+
+    near.sort(key=lambda f: (node(f) not in kids, f["type"], f["id"]))
+    rows, shown = [], near[:limit]
+    room = limit - len(shown)
+    for f in shown:
+        mine = kids.get(node(f), [])
+        extra = min(max(len(mine) - 1, 0), max(room, 0))
+        room -= extra
+        rows.append((f, mine[: extra + 1]))
+    height = sum(max(len(c), 1) for _f, c in rows)
+    fig, ax = plt.subplots(figsize=(8.6, max(0.225 * height + 0.6, 1.8)))
+    ax.axis("off")
+    ax.set_xlim(-0.05, 3.5)
+    ax.set_ylim(height - 0.2, -0.9)
+    mid = (height - 1) / 2
+
+    def edge(x0: float, y0: float, x1: float, y1: float, step: dict[str, Any]) -> None:
+        ax.plot([x0, x1 - 0.18, x1], [y0, y1, y1], color="#b9c5d1", lw=0.9, ls=":" if step["confidence"] == "low" else "-", zorder=1)
+
+    def dot(x: float, y: float, f: dict[str, Any], width: int) -> None:
+        text = f"{f['id'].replace('F-', '')}  {node(f)[1]}"
+        ax.scatter([x], [y], s=34, color=_NODE.get(f["type"], MUTED), zorder=3)
+        ax.text(x + 0.05, y, text[:width] + ("…" if len(text) > width else ""), fontsize=7, va="center", color=INK, zorder=4,
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.8})  # fmt: skip
+
+    y = 0.0
+    for f, children in rows:
+        n = max(len(children), 1)
+        here = y + (n - 1) / 2
+        edge(0.62, mid, 1.05, here, f["link"]["path"][-1])
+        for k, child in enumerate(children):
+            edge(2.15, here, 2.4, y + k, child["link"]["path"][-1])
+            ax.plot([1.1, 2.15], [here, here], color="#b9c5d1", lw=0.9, zorder=1)
+            dot(2.4, y + k, child, 40)
+        dot(1.05, here, f, 38)
+        y += n
+    title = "\n".join(dict.fromkeys("\n".join(textwrap.wrap(f["title"], 20)[:3]) for f in seeds))
+    ax.text(0.3, mid, title, fontsize=7.6, weight="bold", ha="center", va="center", color="white", zorder=5,
+            bbox={"facecolor": NAVY, "edgecolor": CYAN, "linewidth": 1.4, "boxstyle": "round,pad=0.6"})  # fmt: skip
+    used = [k for k in _NODE if any(f["type"] == k for r, c in rows for f in (r, *c))]
+    ax.legend([plt.Line2D([], [], marker="o", ls="", color=_NODE[k], markersize=5) for k in used],
+              [k.replace("_", " ") for k in used], loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=6, fontsize=7, frameon=False)  # fmt: skip
+    return _png(fig)
+
+
+# ----------------------------------------------------------------------- block model
+def _investigation_head(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
+    """Sections that replace the period overview when the report is about named subjects."""
+    case, meta, findings = content["investigation"], content["meta"], content["findings"]
+    scope = [[t["subjects"], ", ".join(f"{s['value']} ({s['type']})" for s in case["subjects"])],
+             [t["dates"], f"{_day(meta['start'])} – {_day(meta['end'])}"], [t["source"], ", ".join(content["sources"]) or "—"]]  # fmt: skip
+    out: list[tuple] = [("h1", t["scope"]), ("p", t["imethod"]), ("table", [t["metric"], ""], scope, [40, 134])]
+    if case["lookups"]:
+        out += [("h1", t["answers"]), ("table", [t["source"], t["subjects"], t["result"], t["answer"]],
+                 [[x["source"], x["subject"][:60], x["status"].replace("_", " "), x["detail"][:240]] for x in case["lookups"]],
+                 [36, 38, 22, 78])]  # fmt: skip
+    if case["linked"]:
+        out.append(("h1", t["graph"]))
+        out.append(("table", [t["record"], t["linked"], t["shown"]],
+                    [[k.replace("_", " "), str(v["linked"]), str(v["shown"])] for k, v in case["linked"].items()], [80, 47, 47]))  # fmt: skip
+        out.append(("chart", chart_graph(findings), t["graphnote"], 185))
+    if case["timeline"]:
+        out.append(("h1", t["timeline"]))
+        out.append(("table", [t["date"], t["event"], t["finding"]],
+                    [[_day(e["date"]), e["event"], f"{e['finding']} {e['title'][:110]}"] for e in case["timeline"]], [26, 44, 104]))  # fmt: skip
+    return out
+
+
+def _period_head(content: dict[str, Any], t: dict[str, str]) -> list[tuple]:
+    stats, meta, out = content["statistics"], content["meta"], []
+    scope = {k: v for k, v in content["scope"].items() if v}
+    out += [("h1", t["scope"]), ("p", t["method"]),
+            ("table", [t["metric"], ""], [[t["period"], f"{_day(meta['start'])} – {_day(meta['end'])}"],
+             *[[k.capitalize(), ", ".join(map(str, v)) if isinstance(v, list) else str(v)] for k, v in scope.items()],
+             [t["source"], ", ".join(content["sources"]) or "—"]], [40, 134])]  # fmt: skip
+
+    def num(v: int) -> str:
+        return f"{v:,}".replace(",", ".") if meta["language"] == "id" else f"{v:,}"
+
+    labels = {"vulnerabilities": "CVE", "ransomware": "Ransomware", "phishing": "Phishing", "incidents": "Cyber Attack"}
+    out += [("h1", t["landscape"]), ("table", [t["metric"], t["current"], t["previous"], t["change"]],
+             [[labels[k], num(stats[k]["current"]), "—" if stats[k]["previous"] is None else num(stats[k]["previous"]),
+               "—" if stats[k]["change_pct"] is None else f"{stats[k]['change_pct']:+.1f}%"] for k in labels]
+             + [["CISA KEV", str(stats["kev_added"]), "", ""]], [60, 38, 38, 38])]  # fmt: skip
+    return out
+
+
+def build_blocks(content: dict[str, Any]) -> list[tuple]:
+    i = 1 if content["meta"]["language"] == "id" else 0
+    t = {k: v[i] for k, v in T.items()}
+    stats, meta, findings = content["statistics"], content["meta"], content["findings"]
+    case = content.get("investigation")
+    out: list[tuple] = [("h1", t["exec"]), ("p", content["executive_summary"])]
+    top = [f for f in findings if f["severity"] in ("critical", "high")][:6] or findings[:6]
+    if top:
+        out.append(("table", ["ID", t["finding"], t["severity"], t["confidence"], t["status"]],
+                    [[f["id"], f["title"], f["severity"], f["confidence"], f["validation_status"].replace("_", " ")]
+                     for f in top], [14, 82, 22, 24, 32]))  # fmt: skip
+    out += _investigation_head(content, t) if case else _period_head(content, t)
+    charts = {"ransomware": [("Top ransomware groups", "top_groups", SEV["critical"]), ("Victim countries", "top_countries", BLUE),
+                             ("Victim sectors", "top_sectors", CYAN)],
+              "phishing": [("Impersonated brands", "top_brands", SEV["medium"])]}  # fmt: skip
+    for name in meta["sections"]:
+        out.append(("h1", t[name]))
+        if name == "ransomware":
+            out.append(("note", t["claims"]))
+        if name == "actors":
+            out.append(("note", t["scores"]))
+        for title, key, color in charts.get(name, []):
+            if stats.get(key) and not content["scope"].get("focus"):
+                out.append(("chart", chart_bars(stats[key], color), title))
+        mine = [f for f in findings if f["section"] == name]
+        if not mine:
+            out.append(("p", t["none"]))
+        out += [("finding", f, t) for f in mine]
+    if case and (rest := [t[s] for s in ("vulnerabilities", "actors", "malware", "campaigns", "iocs", "ransomware", "phishing",
+                                         "incidents", "news") if s not in meta["sections"] and not (s == "vulnerabilities" and "kev" in meta["sections"])]):  # fmt: skip
+        out.append(("note", t["notlinked"] + ", ".join(rest) + "."))
+    first = [(f, r) for f in findings if f["section"] == "subject" for r in f["relationships"]]
+    rels = (first + [(f, r) for f in findings if f["section"] != "subject" for r in f["relationships"][:5]])[:60 if case else 40]
+    out.append(("h1", t["correlation"]))
+    out.append(("table", [t["finding"], t["rel"], t["basis"], t["confidence"]],
+                [[f"{f['id']} {f['title'][:50]}", f"{r['rel_type']} → {r['title'][:70]}" if r["direction"] == "out"
+                  else f"{r['title'][:70]} → {r['rel_type']}", r["basis"], r["confidence"]] for f, r in rels],
+                [48, 56, 48, 22]) if rels else ("p", t["none"]))  # fmt: skip
+    out.append(("h1", t["risk"]))
+    out.append(("table", ["ID", t["finding"], t["likelihood"], t["impact"], t["riskl"]],
+                [[r["finding"], r["title"], f"{r['likelihood']} ({r['basis']})", r["impact"], r["risk"]]
+                 for r in content["risk"][:20]], [14, 70, 46, 22, 22]) if content["risk"] else ("p", t["none"]))  # fmt: skip
+    if stats:
+        out += [("h1", t["trends"]), ("chart", chart_trend(stats, t), f"{_day(meta['start'])} – {_day(meta['end'])} (log scale)")]
+    ai = content["ai"]
+    out.append(("h1", t["ai"]))
+    if ai["used"]:
+        out += [("note", t["ainote"].format(m=ai["model"])), ("md", ai["text"])]
+    else:
+        out.append(("p", t["noai"] + ai["reason"] + "."))
+    out.append(("h1", t["recs"]))
+    out.append(("table", [t["priority"], t["recs"], t["finding"]],
+                [[r["priority"], r["text"], ", ".join(r["findings"])] for r in content["recommendations"]], [22, 112, 40])
+               if content["recommendations"] else ("p", t["none"]))  # fmt: skip
+    v = content["validation"]
+    out += [("h1", t["appendix"]), ("table", ["Check", "Result", "Detail"],
+             [[c["name"], "passed" if c["passed"] else "failed", c["detail"]] for c in v["checks"]], [34, 24, 116]),
+            ("p", f"JSON schema: {content['schema']}")]  # fmt: skip
+    out.append(("h1", t["refs"]))
+    seen: set[tuple[str, str]] = set()
+    for f in findings:
+        for e in f["evidence"]:
+            if e["url"].startswith("http") and (f["id"], e["url"]) not in seen:
+                seen.add((f["id"], e["url"]))
+                out.append(("ref", f"[{f['id']}] {e['source']}, {_day(e['retrieved_at'])}: ", e["url"]))
+    return out
+
+
+_FACT_LABELS = {
+    "cvss_score": "CVSS", "epss_score": "EPSS", "is_kev": "CISA KEV", "has_exploit": "Public exploit", "cwes": "CWE",
+    "products": "Products", "fixed_versions": "Fixed versions", "kev_due_date": "KEV due date", "kev_ransomware_use": "KEV ransomware use",
+    "group_name": "Group", "country_name": "Country", "sector": "Sector", "verification": "Status", "brand": "Brand",
+    "hosting_country": "Hosting", "malware": "Malware", "threat_label": "Threat", "kind": "Type", "records_affected": "Records affected",
+    "activity_score": "CIT RADAR score", "aliases": "Aliases", "attribution": "Suspected origin",
+    "attribution_confidence": "Attribution confidence", "ioc_type": "Indicator type", "score_components": "Score components",
+}  # fmt: skip
+
+
+def fact_line(facts: dict[str, Any]) -> str:
+    parts = []
+    for k, label in _FACT_LABELS.items():
+        v = facts.get(k)
+        if v in (None, "", [], {}, False):
+            continue
+        if k == "epss_score":
+            v = f"{v:.1%}"
+        elif isinstance(v, bool):
+            v = "Yes"
+        elif isinstance(v, dict):
+            v = ", ".join(f"{a} {b}" for a, b in v.items() if b)
+        elif isinstance(v, list):
+            v = ", ".join(map(str, v[:8]))
+        elif isinstance(v, int):
+            v = f"{v:,}"
+        parts.append(f"{label}: {v}")
+    return "  |  ".join(parts)
+
+
+def _md_lines(text: str) -> list[tuple[str, str]]:
+    out = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if m := re.match(r"#{1,6}\s+(.*)", s):
+            out.append(("h2", m[1].strip("*# ")))
+        elif m := re.match(r"(?:[-*•]|\d+[.)])\s+(.*)", s):
+            out.append(("li", m[1]))
+        else:
+            out.append(("p", s))
+    return out
+
+
+# ----------------------------------------------------------------------- PDF
+def _styles() -> dict[str, ParagraphStyle]:
+    base = ParagraphStyle("p", fontName="Body", fontSize=9, leading=13.5, textColor=INK, spaceAfter=6)
+    return {
+        "p": base, "note": ParagraphStyle("note", base, fontName="Body-Italic", fontSize=8, leading=11.5, textColor=MUTED),
+        "h1": ParagraphStyle("h1", base, fontName="Body-Bold", fontSize=15, leading=20, textColor=NAVY, spaceBefore=14,
+                             spaceAfter=8, keepWithNext=1),
+        "h2": ParagraphStyle("h2", base, fontName="Body-Bold", fontSize=10, leading=14, spaceBefore=6, spaceAfter=3, keepWithNext=1),
+        "li": ParagraphStyle("li", base, leftIndent=12, bulletIndent=3, spaceAfter=3),
+        "cell": ParagraphStyle("cell", base, fontSize=7.6, leading=10.4, spaceAfter=0, wordWrap="CJK"),
+        "head": ParagraphStyle("head", base, fontName="Body-Bold", fontSize=7.6, leading=10.4, spaceAfter=0, textColor=colors.white),
+        "ref": ParagraphStyle("ref", base, fontSize=7.4, leading=10.4, spaceAfter=2, wordWrap="CJK"),
+        "cap": ParagraphStyle("cap", base, fontSize=8, textColor=MUTED, spaceBefore=4, spaceAfter=2, keepWithNext=1),
+    }  # fmt: skip
+
+
+def _inline(text: str) -> str:
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(text)).replace("**", "")
+
+
+def _cell(value: Any, st) -> Paragraph:
+    text = str(value)
+    if text.lower() in SEV:
+        return Paragraph(f'<font color="{SEV[text.lower()]}"><b>{text.capitalize()}</b></font>', st["cell"])
+    return Paragraph(escape(text), st["cell"])
+
+
+class _Doc(BaseDocTemplate):
+    def __init__(self, buf, meta, t):
+        super().__init__(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=24 * mm, bottomMargin=20 * mm,
+                         title=meta["title"], author=APP_NAME, subject=meta["category_label"], creator=APP_NAME)  # fmt: skip
+        self.meta, self.t, self._n = meta, t, 0
+        full = Frame(0, 0, *A4, id="cover")
+        body = Frame(self.leftMargin, self.bottomMargin, self.width, self.height, id="body", leftPadding=0, rightPadding=0)
+        self.addPageTemplates([PageTemplate("cover", [full], onPage=self._cover), PageTemplate("body", [body], onPage=self._page)])
+
+    def beforeDocument(self):
+        self._n = 0  # heading bookmarks restart on each pass, otherwise the table of contents never settles
+
+    def _cover(self, c, _doc):
+        w, h = A4
+        m, t = self.meta, self.t
+        c.saveState()
+        c.setFillColor(NAVY)
+        c.rect(0, 0, w, h, stroke=0, fill=1)
+        c.setStrokeColor(colors.HexColor("#0f3a5c"))
+        for r in range(60, 420, 45):
+            c.circle(w - 40, h - 60, r, stroke=1, fill=0)
+        logo = ASSETS / "logo-lockup.png"
+        if logo.exists():
+            c.drawImage(str(logo), 22 * mm, h - 92 * mm, width=74 * mm, height=50 * mm, mask="auto", preserveAspectRatio=True, anchor="sw")
+        c.setFillColor(colors.HexColor("#00d4ff"))
+        c.setFont("Body-Bold", 10)
+        c.drawString(22 * mm, h - 122 * mm, m["category_label"].upper())
+        p = Paragraph(escape(m["title"]), ParagraphStyle("cv", fontName="Body-Bold", fontSize=24, leading=31, textColor=colors.white))
+        _, ph = p.wrap(w - 44 * mm, 90 * mm)
+        p.drawOn(c, 22 * mm, h - 128 * mm - ph)
+        rows = [(t["dates" if "subjects" in m else "period"], f"{_day(m['start'])} – {_day(m['end'])}"), (t["generated"], _day(m["generated_at"], True)),
+                (t["by"], m["generated_by"])]  # fmt: skip
+        y = 74 * mm
+        for k, v in rows:
+            c.setFont("Body", 8.5)
+            c.setFillColor(colors.HexColor("#7f9bb5"))
+            c.drawString(22 * mm, y, k)
+            c.setFillColor(colors.white)
+            c.drawString(62 * mm, y, str(v)[:80])
+            y -= 7 * mm
+        c.setStrokeColor(colors.HexColor("#00d4ff"))
+        c.line(22 * mm, 40 * mm, w - 22 * mm, 40 * mm)
+        c.setFont("Body-Bold", 9)
+        c.setFillColor(colors.HexColor("#ffb454"))
+        c.drawString(22 * mm, 32 * mm, m["classification"])
+        c.setFont("Body", 7.5)
+        c.setFillColor(colors.HexColor("#7f9bb5"))
+        c.drawString(22 * mm, 25 * mm, TAGLINE)
+        c.restoreState()
+
+    def _page(self, c, _doc):
+        w, h = A4
+        c.saveState()
+        mark = ASSETS / "logo-mark.png"
+        if mark.exists():
+            c.drawImage(str(mark), 18 * mm, h - 16.5 * mm, width=7 * mm, height=7 * mm, mask="auto")
+        c.setFont("Body-Bold", 8.5)
+        c.setFillColor(NAVY)
+        c.drawString(27 * mm, h - 14 * mm, APP_NAME)
+        c.setFont("Body", 7.5)
+        c.setFillColor(MUTED)
+        c.drawRightString(w - 18 * mm, h - 14 * mm, self.meta["title"][:80])
+        c.setStrokeColor(CYAN)
+        c.line(18 * mm, h - 18 * mm, w - 18 * mm, h - 18 * mm)
+        c.drawString(18 * mm, 11 * mm, self.meta["classification"])
+        c.drawCentredString(w / 2, 11 * mm, _day(self.meta["generated_at"], True))
+        c.drawRightString(w - 18 * mm, 11 * mm, f"{self.t['page']} {c.getPageNumber()}")
+        c.restoreState()
+
+    def afterFlowable(self, flowable):
+        if isinstance(flowable, Paragraph) and flowable.style.name == "h1":
+            self._n += 1
+            key = f"s{self._n}"
+            self.canv.bookmarkPage(key)
+            self.canv.addOutlineEntry(flowable.getPlainText(), key, 0)
+            self.notify("TOCEntry", (0, flowable.getPlainText(), self.page, key))
+
+
+def _pdf_table(head, rows, widths, st) -> Table:
+    data = [[Paragraph(escape(str(h)), st["head"]) for h in head], *[[_cell(c, st) for c in r] for r in rows]]
+    tb = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
+    tb.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(NAVY)), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f7fa")]),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#dbe3ea")), ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))  # fmt: skip
+    return tb
+
+
+def _finding_lines(f: dict[str, Any], t: dict[str, str]) -> str:
+    return (f"{t['severity']}: {f['severity'].capitalize()}  |  {t['confidence']}: {f['confidence'].capitalize()}  |  "
+            f"{t['status']}: {f['validation_status'].replace('_', ' ')}  |  {t['first']}: {_day(f['first_seen'])}  |  "
+            f"{t['updated']}: {_day(f['last_updated'])}")  # fmt: skip
+
+
+def _chain(f: dict[str, Any], t: dict[str, str]) -> str:
+    """How the finding connects to the subject, one step after the other."""
+    steps = [f"{p['from']} → {p['rel']} → {p['to']}" if p["direction"] == "out" else f"{p['to']} → {p['rel']} → {p['from']}"
+             for p in (f.get("link") or {}).get("path", [])]  # fmt: skip
+    if not steps:
+        return ""
+    basis = "; ".join(dict.fromkeys(p["basis"] for p in f["link"]["path"]))
+    return f"{t['chain']}: {'  /  '.join(steps)} ({basis})"
+
+
+def render_pdf(content: dict[str, Any], blocks: list[tuple]) -> bytes:
+    meta = content["meta"]
+    t = {k: v[1 if meta["language"] == "id" else 0] for k, v in T.items()}
+    st, buf = _styles(), io.BytesIO()
+    toc = TableOfContents(levelStyles=[ParagraphStyle("toc", st["p"], fontSize=10, leading=19)], dotsMinLevel=0)
+    title = ParagraphStyle("toch", st["h1"])
+    story: list[Any] = [Spacer(1, 1), NextPageTemplate("body"), PageBreak(), Paragraph(t["toc"], title), toc, PageBreak()]
+    for b in blocks:
+        kind = b[0]
+        if kind in ("h1", "p", "note"):
+            if kind == "h1":  # a heading never stands alone at the foot of a page
+                story.append(CondPageBreak(65 * mm))
+            story.append(Paragraph(_inline(b[1]), st[kind]))
+        elif kind == "table":
+            story += [_pdf_table(*b[1:], st), Spacer(1, 8)]
+        elif kind == "chart":
+            img = Image(io.BytesIO(b[1]))
+            scale = min(168 * mm / img.imageWidth, (b[3] if len(b) > 3 else 90) * mm / img.imageHeight)
+            img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
+            story += [Paragraph(escape(b[2]), st["cap"]), img, Spacer(1, 6)]
+        elif kind == "md":
+            for k, text in _md_lines(b[1]):
+                story.append(Paragraph(_inline(text), st[k], bulletText="•" if k == "li" else None))
+        elif kind == "ref":
+            url = escape(b[2], {'"': "%22"})
+            story.append(Paragraph(f'{escape(b[1])}<link href="{url}" color="{BLUE}">{escape(b[2][:220])}</link>', st["ref"]))
+        elif kind == "finding":
+            f = b[1]
+            part = []
+            part.append(Paragraph(f'<font color="{SEV.get(f["severity"], MUTED)}">■</font> {f["id"]}  {escape(f["title"])}', st["h2"]))
+            part.append(Paragraph(escape(_finding_lines(f, t)), st["note"]))
+            if facts := fact_line(f["facts"]):
+                part.append(Paragraph(escape(facts), st["ref"]))
+            if chain := _chain(f, t):
+                part.append(Paragraph(escape(chain), st["ref"]))
+            if f["description"]:
+                part.append(Paragraph(escape(f["description"]), st["p"]))
+            if f["url"].startswith("http"):
+                url = escape(f["url"], {'"': "%22"})
+                part.append(Paragraph(f'{t["source"]}: <link href="{url}" color="{BLUE}">{escape(f["source"])}</link>', st["ref"]))
+            story.append(KeepTogether(part))
+            story.append(Spacer(1, 5))
+    _Doc(buf, meta, t).multiBuild(story)
+    return buf.getvalue()
+
+
+# ----------------------------------------------------------------------- DOCX
+def _field(par, code: str) -> None:
+    for kind, text in (("begin", None), (None, code), ("end", None)):
+        run = par.add_run()
+        if kind:
+            el = OxmlElement("w:fldChar")
+            el.set(qn("w:fldCharType"), kind)
+        else:
+            el = OxmlElement("w:instrText")
+            el.set(qn("xml:space"), "preserve")
+            el.text = text
+        run._r.append(el)
+
+
+def _link(par, url: str, text: str) -> None:
+    rid = par.part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), rid)
+    run = OxmlElement("w:r")
+    props = OxmlElement("w:rPr")
+    for tag, val in (("w:color", BLUE[1:]), ("w:u", "single")):
+        el = OxmlElement(tag)
+        el.set(qn("w:val"), val)
+        props.append(el)
+    body = OxmlElement("w:t")
+    body.text = text
+    run.append(props)
+    run.append(body)
+    link.append(run)
+    par._p.append(link)
+
+
+def _rich(par, text: str) -> None:
+    for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
+        if part:
+            par.add_run(part).bold = bool(i % 2)
+
+
+def render_docx(content: dict[str, Any], blocks: list[tuple]) -> bytes:
+    meta = content["meta"]
+    t = {k: v[1 if meta["language"] == "id" else 0] for k, v in T.items()}
+    d = Document()
+    d.core_properties.title, d.core_properties.author = meta["title"], APP_NAME
+    d.core_properties.subject = meta["category_label"]
+    normal = d.styles["Normal"]
+    normal.font.name, normal.font.size = "Calibri", Pt(10)
+    for name, size in (("Heading 1", 16), ("Heading 2", 12)):
+        s = d.styles[name]
+        s.font.name, s.font.size, s.font.color.rgb = "Calibri", Pt(size), RGBColor.from_string(NAVY[1:])
+    sec = d.sections[0]
+    sec.page_width, sec.page_height = Mm(210), Mm(297)
+    sec.left_margin = sec.right_margin = Mm(18)
+    sec.different_first_page_header_footer = True
+    logo = ASSETS / "logo-lockup-light.png"
+    if logo.exists():
+        d.add_picture(str(logo), width=Mm(70))
+    p = d.add_paragraph()
+    p.paragraph_format.space_before = Pt(90)
+    r = p.add_run(meta["category_label"].upper())
+    r.bold, r.font.color.rgb = True, RGBColor.from_string(CYAN[1:])
+    d.add_paragraph(meta["title"], style="Title")
+    for k, v in ((t["dates" if "subjects" in meta else "period"], f"{_day(meta['start'])} – {_day(meta['end'])}"), (t["generated"], _day(meta["generated_at"], True)),
+                 (t["by"], meta["generated_by"])):  # fmt: skip
+        d.add_paragraph(f"{k}: {v}")
+    d.add_paragraph().add_run(meta["classification"]).bold = True
+    d.add_page_break()
+    d.add_paragraph(t["toc"], style="Heading 1")
+    _field(d.add_paragraph(), 'TOC \\o "1-1" \\h \\z \\u')
+    # Word fills the table of contents when it opens the file.
+    upd = OxmlElement("w:updateFields")
+    upd.set(qn("w:val"), "true")
+    d.settings.element.append(upd)
+    d.add_page_break()
+    sec.header.paragraphs[0].text = f"{APP_NAME}\t\t{meta['title'][:70]}"
+    foot = sec.footer.paragraphs[0]
+    foot.add_run(f"{meta['classification']}\t{_day(meta['generated_at'], True)}\t{t['page']} ")
+    _field(foot, "PAGE")
+
+    def table(head, rows, widths):
+        tb = d.add_table(rows=1, cols=len(head), style="Light Grid Accent 1")
+        for i, h in enumerate(head):
+            tb.rows[0].cells[i].text = str(h)
+        for r in rows:
+            cells = tb.add_row().cells
+            for i, c in enumerate(r):
+                cells[i].text = str(c)
+        for r in tb.rows:
+            for i, w in enumerate(widths):
+                r.cells[i].width = Mm(w)
+                for q in r.cells[i].paragraphs:
+                    for run in q.runs:
+                        run.font.size = Pt(8)
+        d.add_paragraph()
+
+    for b in blocks:
+        kind = b[0]
+        if kind == "h1":
+            d.add_heading(b[1], 1)
+        elif kind == "p":
+            _rich(d.add_paragraph(), b[1])
+        elif kind == "note":
+            d.add_paragraph().add_run(b[1]).italic = True
+        elif kind == "table":
+            table(*b[1:])
+        elif kind == "chart":
+            d.add_paragraph(b[2]).paragraph_format.keep_with_next = True
+            shape = d.add_picture(io.BytesIO(b[1]), width=Mm(165))
+            if shape.height > Mm(210):  # a tall graph must still fit on one page
+                shape.width, shape.height = int(shape.width * Mm(210) / shape.height), Mm(210)
+            d.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        elif kind == "md":
+            for k, text in _md_lines(b[1]):
+                if k == "h2":
+                    d.add_heading(text, 2)
+                else:
+                    _rich(d.add_paragraph(style="List Bullet" if k == "li" else None), text)
+        elif kind == "ref":
+            q = d.add_paragraph(b[1])
+            _link(q, b[2], b[2][:220])
+        elif kind == "finding":
+            f = b[1]
+            d.add_heading(f"{f['id']}  {f['title']}", 2)
+            d.add_paragraph().add_run(_finding_lines(f, t)).italic = True
+            if facts := fact_line(f["facts"]):
+                d.add_paragraph(facts)
+            if chain := _chain(f, t):
+                d.add_paragraph(chain)
+            if f["description"]:
+                d.add_paragraph(f["description"])
+            if f["url"].startswith("http"):
+                q = d.add_paragraph(f"{t['source']}: ")
+                _link(q, f["url"], f["source"])
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+# ----------------------------------------------------------------------- files
+def build_files(report, content: dict[str, Any], formats: list[str]) -> list[ReportFile]:
+    content = printable(content)
+    blocks = build_blocks(content) if {"pdf", "docx"} & set(formats) else []
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", report.title).strip("-")[:80] or f"report-{report.id}"
+    out = []
+    for fmt in dict.fromkeys(formats):
+        if fmt == "json":
+            data = json.dumps(content, ensure_ascii=False, indent=2, default=str).encode()
+        else:
+            data = {"pdf": render_pdf, "docx": render_docx}[fmt](content, blocks)
+        out.append(ReportFile(format=fmt, filename=f"{base}.{fmt}", size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                              data=data))  # fmt: skip
+    return out
