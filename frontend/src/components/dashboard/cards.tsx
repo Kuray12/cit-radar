@@ -54,27 +54,26 @@ export function KpiRow({ data }: { data?: Dashboard }) {
   );
 }
 
-const SUMMARIES: { key: keyof Dashboard["summaries"]; label: string; icon: LucideIcon; iconColor: string; color: string; href: string }[] = [
-  { key: "cve", label: t("CVE Intelligence"), icon: Bug, iconColor: "var(--color-critical)", color: "var(--color-blue)", href: "/vulnerabilities" },
-  { key: "ransomware", label: t("Ransomware Intel"), icon: Skull, iconColor: "var(--color-high)", color: "var(--color-critical)", href: "/ransomware" },
-  { key: "phishing", label: t("Phishing Intelligence"), icon: Fish, iconColor: "var(--color-medium)", color: "var(--color-medium)", href: "/phishing" },
-  { key: "cyber_attack", label: t("Cyber Attack Monitor"), icon: RadioTower, iconColor: "var(--color-cyan)", color: "var(--color-teal)", href: "/cyber-attacks" },
+const SUMMARIES: { key: keyof Dashboard["summaries"]; label: string; icon: LucideIcon; color: string; href: string }[] = [
+  { key: "cve", label: t("CVE Intelligence"), icon: Bug, color: "var(--color-critical)", href: "/vulnerabilities" },
+  { key: "ransomware", label: t("Ransomware Intel"), icon: Skull, color: "var(--color-high)", href: "/ransomware" },
+  { key: "phishing", label: t("Phishing Intelligence"), icon: Fish, color: "var(--color-medium)", href: "/phishing" },
+  { key: "cyber_attack", label: t("Cyber Attack Monitor"), icon: RadioTower, color: "var(--color-cyan)", href: "/cyber-attacks" },
 ];
 
 export function SummaryRow({ data }: { data?: Dashboard }) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
-      {SUMMARIES.map(({ key, label, icon: Icon, iconColor, color, href }) => {
+      {SUMMARIES.map(({ key, label, icon: Icon, color, href }) => {
         const s: Summary | undefined = data?.summaries[key];
         const second = s?.secondary[0];
         return (
           <section key={key} className="panel relative h-[124px] overflow-hidden px-4 py-2.5">
-            <h2 className="flex items-center gap-2.5 text-[15px]"><Icon className="size-7" strokeWidth={1.8} style={{ color: iconColor }} aria-hidden />{label}</h2>
+            <h2 className="flex items-center gap-2.5 text-[15px]"><Icon className="size-7" strokeWidth={1.8} style={{ color }} aria-hidden />{label}</h2>
             {!s ? <Skeleton className="mt-3 h-7 w-28" /> : s.available ? (
               <>
                 <p className="mt-1 flex items-baseline gap-3"><span className="text-[25px] leading-8 font-semibold tabular-nums">{num(s.value)}</span><Change m={s} /><span className="text-[11px] text-dim">{ts(s.period)}</span></p>
                 {second && <p className="mt-1.5 text-[12.5px] text-[#d5e6f2]">{num(second.value)} {ts(second.label)}</p>}
-                <Sparkline values={s.sparkline} color={color} className="absolute top-11 right-3 h-9 w-[29%]" />
               </>
             ) : <p className="mt-3 text-[13px] text-soft">{tx("No data collected yet")}</p>}
             <Link href={href} className="absolute right-3 bottom-2 flex items-center gap-1 text-[12.5px] text-cyan hover:underline" aria-label={t("{0}: view details", label)}>{tx("View Details")} <ArrowRight className="size-3.5" aria-hidden /></Link>
