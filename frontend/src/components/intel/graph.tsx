@@ -35,7 +35,9 @@ export function Graph({ type, id, depth = 2 }: { type: string; id: string | numb
   const types = [...new Set(data.nodes.map((n) => n.type))];
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded border border-line bg-bg/60" role="group" aria-label={t("Relationship graph with {0} records", data.nodes.length)}>
+      {/* On phones the graph keeps a readable size and scrolls sideways, starting at the record itself. */}
+      <div className="overflow-x-auto" ref={(d) => { if (d) d.scrollLeft = (d.scrollWidth - d.clientWidth) / 2; }}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full max-md:w-[680px] max-md:max-w-none rounded border border-line bg-bg/60" role="group" aria-label={t("Relationship graph with {0} records", data.nodes.length)}>
         {data.edges.map((e) => {
           const a = layout.byId.get(e.source), b = layout.byId.get(e.target);
           if (!a || !b) return null;
@@ -54,6 +56,7 @@ export function Graph({ type, id, depth = 2 }: { type: string; id: string | numb
           </Link>
         ))}
       </svg>
+      </div>
       <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-soft">{types.map((t) => <span key={t} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: COLOR[t] }} />{human(t)}</span>)}<span className="text-dim">{tx("Select a line to see its evidence. Dashed lines have low confidence.")}{data.truncated && ` ${t("The graph is limited to 90 records.")}`}</span></p>
       {edge && (
         <div className="mt-3 rounded border border-line-2 p-3 text-[13px]">

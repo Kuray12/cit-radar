@@ -73,7 +73,7 @@ export function ModuleList({ module, embedded }: { module: string; embedded?: bo
       {embedded ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-[13px] text-soft">{spec.description}</p>{csv}</div> : <PageHeader title={spec.title} description={spec.description} actions={csv} />}
       <History module={module} />
       <section className="panel p-3" aria-busy={isFetching}>
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="filters mb-2 flex flex-wrap items-center gap-2">
           <div className="relative min-w-52 flex-1">
             <Search className="absolute top-2 left-2.5 size-4 text-dim" aria-hidden />
             <Input type="search" aria-label={t("Search {0}", spec.title)} placeholder={t("Search")} className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />

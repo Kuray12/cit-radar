@@ -156,7 +156,7 @@ def list_channels(p: Principal = Depends(require("integration.manage")), db: Ses
 @router.get("/channels/names", tags=["notifications"])
 def channel_names(p: Principal = Depends(require("reports.manage")), db: Session = Depends(get_db)):
     """What a schedule or a report can be sent to, without addresses."""
-    return [{"id": c.id, "name": c.name, "kind": c.kind, "customer_id": c.customer_id} for c in db.scalars(select(Channel).where(Channel.enabled).order_by(Channel.name))]
+    return [{"id": c.id, "name": c.name, "kind": c.kind, "customer_id": c.customer_id} for c in db.scalars(select(Channel).where(Channel.enabled).order_by(Channel.name)) if c.customer_id is None or p.can("assets.read")]
 
 
 @router.post("/channels", tags=["notifications"], status_code=201)

@@ -19,7 +19,7 @@ const button = cva(
         ghost: "text-soft hover:bg-panel-2 hover:text-ink",
         danger: "border border-critical/50 bg-critical/10 text-[#ff8390] hover:bg-critical/20",
       },
-      size: { sm: "h-8 px-3 text-[13px]", md: "h-9 px-4 text-sm", icon: "size-8" },
+      size: { sm: "h-8 px-3 text-[13px] max-md:h-10", md: "h-9 px-4 text-sm max-md:h-11", icon: "size-8 max-md:size-10" },
     },
     defaultVariants: { variant: "outline", size: "sm" },
   },
@@ -120,13 +120,13 @@ export function Dialog({ open, onClose, title, description, children, wide }: { 
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 bg-[#00060dcc]" />
-        <D.Content aria-describedby={description ? undefined : ""} className={cn("fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-line-2 bg-panel p-5 shadow-2xl", wide ? "max-w-3xl" : "max-w-lg")}>
+        <D.Content aria-describedby={description ? undefined : ""} className={cn("fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-line-2 bg-panel p-4 shadow-2xl sm:p-5 max-sm:w-[calc(100vw-1rem)]", wide ? "max-w-3xl" : "max-w-lg")}>
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
               <D.Title className="text-base font-semibold">{title}</D.Title>
               {description && <D.Description className="mt-0.5 text-[13px] text-soft">{description}</D.Description>}
             </div>
-            <D.Close className="rounded p-1 text-soft hover:text-ink" aria-label={t("Close")}><X className="size-4" /></D.Close>
+            <D.Close className="rounded p-1 text-soft hover:text-ink max-md:p-3" aria-label={t("Close")}><X className="size-4" /></D.Close>
           </div>
           {children}
         </D.Content>
@@ -183,9 +183,19 @@ export function Tabs<K extends string>({ tabs, value, onChange, label }: { tabs:
 
 export interface Column<T> { key: string; head: string; cell: (row: T) => ReactNode; sort?: string; className?: string; right?: boolean }
 export function DataTable<T>({ rows, columns, rowKey, sort, onSort }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; sort?: { by: string; dir: "asc" | "desc" }; onSort?: (by: string) => void }) {
+  const sortable = columns.filter((c) => c.sort);
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-[13px]">
+      {onSort && sortable.length > 0 && rows.length > 1 && (
+        <div className="flex items-center gap-2 pb-2 text-[13px] text-soft md:hidden">
+          <Select aria-label={t("Sort by")} className="min-w-0 flex-1" value={sort?.by ?? ""} onChange={(e) => e.target.value && onSort(e.target.value)}>
+            {!sort?.by && <option value="">{t("Sort by")}</option>}
+            {sortable.map((c) => <option key={c.key} value={c.sort}>{t("Sort: {0}", c.head)}</option>)}
+          </Select>
+          {sort?.by && <Button size="icon" aria-label={t("Reverse the order")} onClick={() => onSort(sort.by)}>{sort.dir === "asc" ? "↑" : "↓"}</Button>}
+        </div>
+      )}
+      <table className="stack w-full border-collapse text-[13px]">
         <thead>
           <tr className="border-b border-line text-left text-xs text-dim">
             {columns.map((c) => (
@@ -200,7 +210,7 @@ export function DataTable<T>({ rows, columns, rowKey, sort, onSort }: { rows: T[
         <tbody>
           {rows.map((r) => (
             <tr key={rowKey(r)} className="border-b border-line/50 align-top hover:bg-panel-2/50">
-              {columns.map((c) => <td key={c.key} className={cn("px-2.5 py-2", c.right && "text-right tabular-nums", c.className)}>{c.cell(r)}</td>)}
+              {columns.map((c) => <td key={c.key} data-label={c.head} className={cn("px-2.5 py-2", c.right && "text-right tabular-nums", c.className)}><div className="contents">{c.cell(r)}</div></td>)}
             </tr>
           ))}
         </tbody>
@@ -224,7 +234,7 @@ export function Pager({ page, size, total, onPage }: { page: number; size: numbe
 
 export function KV({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(110px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
+    <dl className="grid grid-cols-[minmax(90px,38%)_minmax(0,1fr)] gap-x-4 sm:grid-cols-[minmax(110px,auto)_minmax(0,1fr)] gap-y-2 text-[13px]">
       {items.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false).map(([k, v]) => (
         <div key={k} className="contents"><dt className="text-dim">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>
       ))}

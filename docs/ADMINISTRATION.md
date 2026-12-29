@@ -110,6 +110,10 @@ Containers run without root, with a read-only file system and no Linux capabilit
 its data directory. The database and Redis are on a network without a route outside. Outbound requests refuse private,
 loopback and cloud metadata addresses. The site sends a strict Content Security Policy.
 
+Every API route needs a session or an API key and checks a permission; pages without a session lead to the sign-in page.
+The list of API endpoints is not published. Customers, assets, their alerts, reports, schedules and channels need
+`assets.read`. That permission covers all customers: roles do not separate one customer from another.
+
 Keep the host patched, publish only the HTTPS port, and rebuild the images regularly to receive security updates.
 
 ## Dashboard view

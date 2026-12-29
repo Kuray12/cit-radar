@@ -29,7 +29,6 @@ class Settings(BaseSettings):
     ai_allow_private: bool = True
     nvd_backfill_days: int = 30
     worker_concurrency: int = 2
-    api_docs: bool = True
     log_level: str = "INFO"
 
     @field_validator("secret_key")

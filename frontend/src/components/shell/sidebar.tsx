@@ -14,7 +14,7 @@ import { Tip } from "../ui";
 import { useMe } from "./me";
 import { NAV, type NavItem } from "./nav";
 
-const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Pick<Health, "status" | "problems" | "resources" | "checked_at">>("/system/status"), refetchInterval: 30_000 });
+const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Pick<Health, "status" | "problems" | "checked_at">>("/system/status"), refetchInterval: 30_000 });
 
 const useAssetAlerts = (enabled: boolean) => useQuery({ queryKey: ["asset-alerts", "summary"], queryFn: () => get<AlertSummary>("/asset-alerts/summary"), refetchInterval: 60_000, enabled });
 
@@ -25,7 +25,7 @@ function Item({ item, active, compact, onNavigate }: { item: NavItem; active: bo
   const main = item.href === "/dashboard";
   const link = (
     <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} aria-label={compact || (item.count && open) ? label : undefined}
-      className={cn("relative flex items-center rounded-md text-[13px] transition-colors", compact ? "h-8 justify-center" : main ? "h-9 gap-3.5 pl-7 text-[14.5px]" : "h-[25px] gap-4 pl-[30px]",
+      className={cn("relative flex items-center rounded-md text-[13px] transition-colors", compact ? "h-8 justify-center" : main ? "h-9 gap-3.5 pl-7 text-[14.5px]" : "h-[25px] gap-4 pl-[30px] max-lg:h-10",
         active ? "bg-[linear-gradient(90deg,#0b7c8f66,#0b5b6b40)] font-medium text-cyan" : "text-[#b5cbdc] hover:bg-panel-2 hover:text-ink")}>
       {active && <span className="absolute inset-y-0 left-0 w-[3px] rounded-r bg-cyan shadow-[0_0_10px_#12e2f5]" aria-hidden />}
       <Icon className={cn("shrink-0", main ? "size-[19px]" : "size-4")} aria-hidden />

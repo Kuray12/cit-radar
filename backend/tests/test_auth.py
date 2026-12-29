@@ -1,9 +1,12 @@
+import re
+
 import pyotp
 import pytest
 from sqlalchemy import select
 
+from app.db import now
 from app.main import app
-from app.models import AuditLog, User, UserSession
+from app.models import AuditLog, Channel, Permission, Report, ReportFile, Role, User, UserSession
 from app.security import decrypt, encrypt, hash_password, verify_password
 from tests.conftest import PASSWORD
 
@@ -132,3 +135,59 @@ def test_actions_are_audited_without_secrets(sign_in, db, source):
     rows = db.scalars(select(AuditLog)).all()
     assert any(a.action.startswith("source") for a in rows)
     assert all("very-secret-key-123" not in str(a.detail) for a in rows)
+
+
+def _limited(db, *codes):
+    """A role with chosen permissions. Tests leave out the one for customers."""
+    role = Role(name="limited", label="Limited", description="", is_system=False)
+    role.permissions = list(db.scalars(select(Permission).where(Permission.code.in_(codes))))
+    db.add(role)
+    db.commit()
+
+
+def test_customer_data_stays_away_from_roles_without_asset_access(db, sign_in):
+    top = sign_in()
+    c = top.post("/customers", json={"name": "Zebra Bank", "note": "Zebra note"}).json()["id"]
+    top.post("/assets", json={"customer_id": c, "name": "Zebra core firewall", "version": "1.0", "products": []})
+    report = Report(title="Zebra report", category="customer", config={"customer_id": c}, status="completed", summary="Zebra", content={"a": "Zebra"})
+    db.add(report)
+    db.flush()
+    db.add(ReportFile(report_id=report.id, format="pdf", filename="Zebra.pdf", size=5, sha256="0" * 64, data=b"Zebra"))
+    db.add(Channel(name="Zebra mail", kind="email", config={"recipients": ["a@zebra.example"]}, enabled=True, customer_id=c, categories=["asset"], since=now()))
+    db.commit()
+    body = {"name": "Zebra monthly", "category": "customer", "customer_id": c, "cron": "0 1 1 * *"}
+    plan = top.post("/scheduled-reports", json=body).json()["id"]
+    _limited(db, "intel.read", "reports.read", "reports.generate", "reports.manage", "roles.manage", "users.read", "audit.read", "system.read", "ai.use")
+    for role in ("viewer", "limited"):
+        u = sign_in(role)
+        ids = {"customer_id": c, "asset_id": 1, "report_id": report.id, "schedule_id": plan, "fmt": "pdf", "module": "iocs", "etype": "ioc"}
+        for path in [p for p, item in app.openapi()["paths"].items() if "get" in item]:
+            url = re.sub(r"{(\w+)}", lambda m, ids=ids: str(ids.get(m[1], 1)), path)
+            assert b"Zebra" not in u.get("http://testserver" + url, params={"customer_id": c}).content, (role, path)
+    assert u.put(f"/scheduled-reports/{plan}", json=body | {"category": "weekly"}).status_code == 404
+    assert u.delete(f"/scheduled-reports/{plan}").status_code == 404
+    assert u.delete(f"/reports/{report.id}").status_code == 404
+    assert top.get("/scheduled-reports").json()[0]["name"] == "Zebra monthly"
+
+
+def test_nobody_gives_a_role_more_than_they_have(db, sign_in):
+    _limited(db, "roles.manage", "users.read")
+    c = sign_in("limited")
+    role = db.scalar(select(Role.id).where(Role.name == "limited"))
+    assert c.put(f"/roles/{role}/permissions", json={"permissions": ["roles.manage", "users.read", "assets.read"]}).status_code == 403
+    assert c.get("/customers").status_code == 403
+    assert c.put(f"/roles/{role}/permissions", json={"permissions": ["roles.manage"]}).status_code == 200
+
+
+def test_the_list_of_endpoints_is_not_published(client, sign_in):
+    top = sign_in()
+    for path in ("/api/docs", "/api/redoc", "/api/openapi.json", "/docs", "/openapi.json"):
+        assert client.get("http://testserver" + path).status_code == top.get("http://testserver" + path).status_code == 404
+    assert client.get("http://testserver/api/health/live").json() == {"status": "ok"}
+
+
+def test_unusable_values_are_refused_without_a_server_error(client, sign_in):
+    c = sign_in()
+    for path, params in (("/users", {"q": "\0"}), ("/intel/iocs", {"q": "a\0b"}), ("/intel/ransomware", {"group_id": "x"}), ("/assets", {"customer_id": 10**30}), ("/reports/" + "9" * 25, {})):
+        assert c.get(path, params=params).status_code in (404, 422), path
+    assert client.post("/auth/login", json={"username": "a\0", "password": "x"}).status_code in (401, 422)

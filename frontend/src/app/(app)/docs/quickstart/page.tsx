@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, KeyRound } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useMe } from "@/components/shell/me";
@@ -105,7 +105,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title={t("API quickstart")} description={t("Connect a SIEM, SOAR or script to CIT RADAR in a few minutes.")}
-        actions={<>{manage && <Link href="/integration/api-keys" className={buttonClass({ variant: "primary" })}><KeyRound className="size-4" aria-hidden />{tx("API Keys")}</Link>}<a href="/api/docs" target="_blank" rel="noreferrer" className={buttonClass({ variant: "outline" })}><ExternalLink className="size-4" aria-hidden />{tx("All endpoints")}</a></>} />
+        actions={<>{manage && <Link href="/integration/api-keys" className={buttonClass({ variant: "primary" })}><KeyRound className="size-4" aria-hidden />{tx("API Keys")}</Link>}</>} />
       <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
         <nav aria-label={t("On this page")} className="hidden lg:block"><ol className="sticky top-20 space-y-1 border-l border-line text-[13px]">{TOC.map(([id, l]) => <li key={id}><a href={`#${id}`} className="-ml-px block border-l border-transparent py-1 pl-3 text-soft hover:border-cyan hover:text-ink">{l}</a></li>)}</ol></nav>
         <div className="panel min-w-0 space-y-8 p-4 sm:p-6">

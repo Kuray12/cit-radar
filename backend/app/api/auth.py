@@ -325,6 +325,8 @@ def set_role_permissions(role_id: int, body: RoleIn, request: Request, p: Princi
     if unknown:
         raise HTTPException(422, f"Unknown permissions: {', '.join(sorted(unknown))}")
     before = {x.code for x in role.permissions}
+    if set(body.permissions) - before - p.permissions:
+        raise HTTPException(403, "You cannot give a role permissions that you do not have")
     role.permissions = list(db.scalars(select(Permission).where(Permission.code.in_(body.permissions))))
     audit(db, "role.permissions", user=p.user, request=request, target=role.name,
           added=sorted(set(body.permissions) - before), removed=sorted(before - set(body.permissions)))  # fmt: skip
@@ -340,6 +342,8 @@ def audit_logs(
     p: Principal = Depends(require("audit.read")), db: Session = Depends(get_db),
 ):  # fmt: skip
     where = []
+    if not p.can("assets.read"):  # these entries can name a customer
+        where += [AuditLog.action.not_like(f"{x}%") for x in ("customer.", "asset", "report.", "schedule.", "channel.")]
     if action:
         where.append(AuditLog.action.icontains(action, autoescape=True))
     if username:

@@ -560,12 +560,18 @@ def create_schedule(body: ScheduleIn, request: Request, p: Principal = Depends(r
     return schedule_out(s, None)
 
 
+def _schedule(db: Session, schedule_id: int, p: Principal) -> ScheduledReport:
+    """Schedules of a customer need the same permission as its assets."""
+    s = db.get(ScheduledReport, schedule_id)
+    if s is None or (s.category == cust.CUSTOMER and not p.can("assets.read")):
+        raise HTTPException(404, "Schedule not found")
+    return s
+
+
 @router.put("/scheduled-reports/{schedule_id}", tags=["reports"])
 def update_schedule(schedule_id: int, body: ScheduleIn, request: Request, p: Principal = Depends(require("reports.manage")),
                     db: Session = Depends(get_db)):  # fmt: skip
-    s = db.get(ScheduledReport, schedule_id)
-    if s is None:
-        raise HTTPException(404, "Schedule not found")
+    s = _schedule(db, schedule_id, p)
     for k, v in _schedule_values(db, body, p).items():
         setattr(s, k, v)
     audit(db, "schedule.update", user=p.user, request=request, target=s.name)
@@ -575,9 +581,7 @@ def update_schedule(schedule_id: int, body: ScheduleIn, request: Request, p: Pri
 
 @router.delete("/scheduled-reports/{schedule_id}", tags=["reports"], status_code=204)
 def delete_schedule(schedule_id: int, request: Request, p: Principal = Depends(require("reports.manage")), db: Session = Depends(get_db)):
-    s = db.get(ScheduledReport, schedule_id)
-    if s is None:
-        raise HTTPException(404, "Schedule not found")
+    s = _schedule(db, schedule_id, p)
     db.delete(s)
     audit(db, "schedule.delete", user=p.user, request=request, target=s.name)
     db.commit()
@@ -651,7 +655,7 @@ def health_detail(p: Principal = Depends(require("system.read")), db: Session = 
 def health_summary(p: Principal = Depends(require("intel.read")), db: Session = Depends(get_db)):
     """Summary for the sidebar and status chips. Details need system.read."""
     h = system_health(db)
-    return {"status": h["status"], "problems": h["problems"], "resources": h["resources"], "checked_at": h["checked_at"]}
+    return {"status": h["status"], "problems": h["problems"], "checked_at": h["checked_at"]}
 
 
 @router.get("/system/jobs", tags=["system"])

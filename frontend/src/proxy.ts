@@ -1,7 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-/** Content Security Policy with a nonce for each request. */
+/** Sends visitors without a session to the sign-in page, and sets a Content Security Policy with a nonce for each request. The API checks the session itself. */
 export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (pathname !== "/login" && !request.cookies.has("citradar_session")) {
+    const login = request.nextUrl.clone();
+    login.pathname = "/login";
+    login.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
+    return NextResponse.redirect(login, { headers: { "Cache-Control": "no-store" } });
+  }
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV === "development";
   const csp = [
@@ -24,4 +31,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!api/|_next/static|_next/image|brand/|favicon|icon-|apple-icon).*)"] };
+export const config = { matcher: ["/((?!api/|_next/static|_next/image|brand/|i18n/|manifest|favicon|icon-|apple-icon).*)"] };

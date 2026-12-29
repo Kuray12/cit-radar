@@ -18,7 +18,6 @@
 | `CITRADAR_PRIVATE_SOURCE_HOSTS` | empty | Private hosts that sources may contact |
 | `CITRADAR_AI_ALLOW_PRIVATE` | `true` | Allows LLM endpoints on private networks |
 | `CITRADAR_WORKER_CONCURRENCY` | 2 | Background jobs at the same time |
-| `CITRADAR_API_DOCS` | `true` | Serves `/api/docs` |
 | `POSTGRES_MEMORY`, `WORKER_MEMORY` | `1g` | Container memory limits |
 
 ## Settings in the application

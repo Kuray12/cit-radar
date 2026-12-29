@@ -27,7 +27,6 @@ x-backend: &backend
     CITRADAR_PRIVATE_SOURCE_HOSTS: ${CITRADAR_PRIVATE_SOURCE_HOSTS:-}
     CITRADAR_WORKER_CONCURRENCY: ${CITRADAR_WORKER_CONCURRENCY:-2}
     CITRADAR_AI_ALLOW_PRIVATE: ${CITRADAR_AI_ALLOW_PRIVATE:-true}
-    CITRADAR_API_DOCS: ${CITRADAR_API_DOCS:-true}
     CITRADAR_LOG_LEVEL: ${CITRADAR_LOG_LEVEL:-INFO}
   depends_on: &after-migration
     migrate: { condition: service_completed_successfully }

@@ -94,7 +94,7 @@ Never commit `.env`. Keep a copy in a safe place: it holds the key that encrypts
 | [Architecture](docs/ARCHITECTURE.md) | Services, data model, correlation rules, AI safeguards, design decisions |
 | [Testing](docs/TESTING.md) | Automated tests and what they cover |
 
-API documentation is served by the application at `/api/docs`.
+The API guide for signed-in users is at `/docs/quickstart`.
 
 ## Repository
 

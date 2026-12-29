@@ -123,7 +123,9 @@ def _query(module: str, request: Request):
             where.append(getattr(model, col).in_(values))
     for col in spec.get("eq", []):
         if values := [v for v in qp.getlist(col) if v]:
-            where.append(getattr(model, col).in_([int(v) if col == "group_id" and v.isdigit() else v for v in values]))
+            if col == "group_id" and not all(v.isascii() and v.isdigit() for v in values):
+                raise HTTPException(422, "A filter value has the wrong format")
+            where.append(getattr(model, col).in_([int(v) for v in values] if col == "group_id" else values))
     for col in spec.get("array", []):
         if value := qp.get(col):
             where.append(getattr(model, col).any(value))

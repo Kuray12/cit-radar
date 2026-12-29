@@ -65,7 +65,7 @@ function View() {
         <Stat label={t("Overdue")} value={<span className={sum?.overdue ? "text-critical" : ""}>{num(sum?.overdue)}</span>} note={tx("{0} assigned to me", num(sum?.mine))} />
       </div>
       <section className="panel p-3">
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="filters mb-2 flex flex-wrap items-center gap-2">
           <Select aria-label={t("Customer")} value={f.customer} onChange={(e) => set({ customer: e.target.value, asset: "" })}><option value="">{tx("All customers")}</option>{customers?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
           {f.customer && <Select aria-label={t("Asset")} value={f.asset} onChange={(e) => set({ asset: e.target.value })}><option value="">{tx("All assets")}</option>{assets?.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}</Select>}
           <Select aria-label={t("Threat type")} value={f.kind} onChange={(e) => set({ kind: e.target.value })}><option value="">{tx("All threats")}</option>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>

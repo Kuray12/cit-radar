@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import DataError
 
 from app.api import ai, assets, auth, connect, intel, ops
 from app.config import APP_NAME, TAGLINE, VERSION, get_settings
@@ -28,8 +29,7 @@ async def lifespan(_app: FastAPI):
 settings = get_settings()
 app = FastAPI(
     title=f"{APP_NAME} API", version=VERSION, description=TAGLINE, lifespan=lifespan,
-    docs_url="/api/docs" if settings.api_docs else None, redoc_url=None,
-    openapi_url="/api/openapi.json" if settings.api_docs else None,
+    docs_url=None, redoc_url=None, openapi_url=None,  # the list of endpoints is not published
 )  # fmt: skip
 
 
@@ -44,8 +44,7 @@ async def access_log(request: Request, call_next):
     response.headers["X-Request-ID"] = rid
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers.setdefault("Cache-Control", "no-store")
-    if not request.url.path.startswith("/api/docs"):
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     log.info("request", extra={"request_id": rid, "method": request.method, "path": request.url.path,
                                "status": response.status_code, "ms": int((time.monotonic() - began) * 1000)})  # fmt: skip
     return response
@@ -58,9 +57,16 @@ async def invalid(_request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": "; ".join(parts)[:600]}, 422)
 
 
+@app.exception_handler(DataError)
+@app.exception_handler(UnicodeEncodeError)
+async def unusable(_request: Request, _exc: Exception):
+    """The database refuses a value, such as a NUL character or a number that is too large."""
+    return JSONResponse({"detail": "A value has the wrong format"}, 422)
+
+
 @app.get("/api/health/live", tags=["system"])
 def live():
-    return {"status": "ok", "version": VERSION}
+    return {"status": "ok"}
 
 
 @app.get("/api/health/ready", tags=["system"])
